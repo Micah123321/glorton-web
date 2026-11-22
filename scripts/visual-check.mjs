@@ -1,0 +1,12 @@
+import {chromium} from '@playwright/test';
+import fs from 'node:fs';
+fs.mkdirSync('artifacts',{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.ARENA_BROWSER??(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':undefined)});
+const page=await browser.newPage({viewport:{width:1440,height:1000},deviceScaleFactor:1});
+const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+await page.goto('http://127.0.0.1:5173/');await page.getByRole('button',{name:'单人对战 挑战电脑'}).waitFor();await page.screenshot({path:'artifacts/home-desktop.png',fullPage:true});
+await page.getByRole('button',{name:'操作指南'}).click();await page.screenshot({path:'artifacts/controls-desktop.png',fullPage:true});await page.getByRole('button',{name:'关闭',exact:true}).click();
+await page.getByRole('button',{name:'单人对战 挑战电脑'}).click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.screenshot({path:'artifacts/select-desktop.png',fullPage:true});
+await page.getByRole('button',{name:'前往竞技场'}).click();await page.screenshot({path:'artifacts/map-desktop.png',fullPage:true});await page.getByRole('button',{name:'开打！'}).click();await page.waitForTimeout(4500);await page.screenshot({path:'artifacts/battle-desktop.png',fullPage:true});console.log('battle',await page.evaluate(()=>window.__ARENA__?.snapshot()));
+await page.keyboard.press('Escape');await page.screenshot({path:'artifacts/pause-desktop.png',fullPage:true});await page.getByRole('button',{name:'返回选人'}).click();await page.getByRole('button',{name:'返回',exact:true}).click();
+await page.setViewportSize({width:390,height:844});await page.screenshot({path:'artifacts/home-mobile.png',fullPage:true});console.log('overflow',await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth})));console.log('errors',errors);await browser.close();

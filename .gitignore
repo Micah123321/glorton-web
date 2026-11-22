@@ -1,0 +1,40 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.reference/
+.verification/
+artifacts/
+.local/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+!.env.sample
+!.dev.vars.example
+
+# Local caches and editor files
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Credentials and local database files
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Machine-specific deployment and verification settings
+wrangler.local.jsonc
+wrangler.local.json
+*.local.env
+credentials.json
+service-account*.json

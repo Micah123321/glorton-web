@@ -1,0 +1,11 @@
+import {chromium} from '@playwright/test';
+import fs from 'node:fs';
+fs.mkdirSync('artifacts',{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+const page=await browser.newPage({viewport:{width:1100,height:760}});
+const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+await page.goto('http://127.0.0.1:5173/.reference/index.html');
+await page.waitForTimeout(8000);
+await page.screenshot({path:'artifacts/original-reference.png'});
+console.log(JSON.stringify({url:page.url(),text:(await page.locator('body').innerText()).slice(0,1000),errors}));
+await browser.close();
