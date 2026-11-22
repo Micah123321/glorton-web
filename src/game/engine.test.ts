@@ -156,7 +156,7 @@ test('rockets can leave a platform surface but explode if spawned inside terrain
   e.step([]);assert.equal(e.projectiles.length,outgoing?1:0);assert.equal(e.explosions.length,outgoing?0:1);
  }
  const embedded=match();embedded.fighters[1].x=800;
- embedded.projectiles.push({id:100,kind:'rocket',owner:0,x:600,y:158,vx:20,vy:0,ageMs:0,lifeMs:3000});
+ embedded.projectiles.push({id:100,kind:'rocket',owner:0,x:600,y:260,vx:20,vy:0,ageMs:0,lifeMs:3000});
  embedded.step([]);assert.equal(embedded.projectiles.length,0);near(embedded.explosions[0].x,600);
 });
 

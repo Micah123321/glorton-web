@@ -189,7 +189,14 @@ function originalEffect(c:Ctx,fx:Effect):boolean {
   if(frame<4)drawn=drawOriginalAtWidth(c,assetId('BoomStar'),size*50,frame)||drawn;
   if(frame<21)drawn=drawOriginalAtWidth(c,assetId('BoomWave'),size*2,frame)||drawn;
   if(frame<8)for(let i=0;i<Math.ceil(size);i++){c.save();c.translate(Math.sin(fx.id+i*3.1)*size*5,Math.cos(fx.id+i*2.7)*size*5);drawn=drawOriginalAtWidth(c,assetId('BoomMatter'),size,frame)||drawn;c.restore();}
- }else if(fx.kind==='hit')drawn=drawOriginal(c,assetId('PunchDamage'),'red',frame);
+ }else if(fx.kind==='hit'){
+  drawn=drawOriginal(c,assetId('PunchDamage'),'red',frame);
+  if(fx.ageMs<80){
+   const t=fx.ageMs/80,r=5+13*t;c.globalAlpha=1-t;c.rotate((fx.facing??1)*.2);
+   for(let i=0;i<6;i++){c.rotate(TAU/6);line(c,[r,0,r+6*(1-t),0],'#fff5c2',2.3);}
+   ellipse(c,0,0,4*(1-t),4*(1-t),'#fffdf3');drawn=true;
+  }
+ }
  else if(fx.kind==='jump')drawn=drawOriginalAtWidth(c,assetId('Puff'),10,frame);
  else if(fx.kind==='ringout'&&fx.lifeMs>400)drawn=drawOriginal(c,assetId('PlayerDeath'),'red',frame);
  c.restore();return drawn;

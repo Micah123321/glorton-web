@@ -24,8 +24,8 @@ const WINDOWS: Partial<Record<Action, readonly [number, number]>> = {
   punch: [3, 5], runPunch: [4, 8], airPunch: [3, 7], uppercut: [3, 6],
   special: [9, 14], upSpecial: [3, 9], getup: [3, 7],
 };
-interface Hit { attacker: Fighter; victim: Fighter; damage: number; power: number; angle: number; force?: boolean; electricMs?: number; volley?: ProjectileVolley }
-interface Memory { previous: ControlInput; downMs: number; shieldBroken: boolean; navigation?:NavigationRoute; navigationRetryMs?:number; travelX?: number; travelY?: number; nextVy?: number }
+interface Hit { attacker: Fighter; victim: Fighter; damage: number; power: number; angle: number; force?: boolean; electricMs?: number; volley?: ProjectileVolley; melee?:boolean }
+interface Memory { previous: ControlInput; downMs: number; shieldBroken: boolean; navigation?:NavigationRoute; navigationRetryMs?:number; buffered?:{punch:boolean;special:boolean;upModifier:boolean;downModifier:boolean;expiresMs:number}; travelX?: number; travelY?: number; nextVy?: number }
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 export class ArenaEngine {
@@ -41,7 +41,12 @@ export class ArenaEngine {
   public timeMs = 0;
   public countdownMs = 3000;
   public winner: number | null = null;
-  public paused = false;
+  private pauseState = false;
+  public get paused(){return this.pauseState;}
+  public set paused(value:boolean){
+    this.pauseState=value;
+    if(value)for(const memory of this.memory??[])memory.buffered=undefined;
+  }
   public items: Item[] = [];
   public remainingMs = 0;
   public enduranceLevel = 1;
@@ -118,6 +123,7 @@ export class ArenaEngine {
       if (fighter.stocks <= 0) continue;
       const mem = this.memory[fighter.id];
       mem.travelX = mem.travelY = mem.nextVy = undefined;
+      controls[fighter.id]=this.bufferedControl(fighter,controls[fighter.id]);
       fighter.invulnerableMs = subtract(fighter.invulnerableMs, this.stepMs);
       fighter.dropMs = subtract(fighter.dropMs, this.stepMs);
       fighter.downSpecialCooldownMs = subtract(fighter.downSpecialCooldownMs, this.stepMs);
@@ -209,6 +215,25 @@ export class ArenaEngine {
         fighter.y += platform.dy;
       }
     }
+  }
+
+  private bufferedControl(fighter:Fighter,input:ControlInput):ControlInput {
+    const mem=this.memory[fighter.id];
+    if(this.config.ai?.[fighter.id]||['spawn','grabbed','down','eliminated'].includes(fighter.state)){mem.buffered=undefined;return input;}
+    if(mem.buffered&&this.timeMs>mem.buffered.expiresMs+TIME_EPSILON)mem.buffered=undefined;
+    const punch=input.punch&&!mem.previous.punch,special=input.special&&!mem.previous.special;
+    const busy=fighter.hitstopMs>0||fighter.action!=='none'||fighter.stunMs>this.stepMs;
+    if(punch||special){
+      mem.buffered=busy?{punch,special,upModifier:input.upModifier,downModifier:Boolean(input.downModifier||input.down),expiresMs:this.timeMs+100}:undefined;
+      return input;
+    }
+    if(!busy&&mem.buffered){
+      const pending=mem.buffered;mem.buffered=undefined;
+      // Replayed taps need a fresh edge even when the physical key is still held.
+      mem.previous={...mem.previous,punch:false,special:false};
+      return {...input,punch:pending.punch,special:pending.special,upModifier:pending.upModifier,downModifier:pending.downModifier,down:pending.downModifier};
+    }
+    return input;
   }
 
   private control(fighter: Fighter, input: ControlInput): void {
@@ -464,7 +489,7 @@ export class ArenaEngine {
       if (frame >= 7 && !attacker.fired) {
         attacker.fired = true;
         victim.state = 'air';
-        hits.push({ attacker, victim, damage: 15, power: 5, angle: 30 * attacker.facing });
+        hits.push({ attacker, victim, damage: 15, power: 5, angle: 30 * attacker.facing, melee:true });
         attacker.targetId = null;
       } else if (!attacker.fired) {
         const angle = frame / 7 * Math.PI * 0.8 - Math.PI;
@@ -539,7 +564,7 @@ export class ArenaEngine {
         }
       }
       attacker.actionHit.push(victim.id);
-      hits.push({ attacker, victim, damage, power, angle, electricMs });
+      hits.push({ attacker, victim, damage, power, angle, electricMs, melee:!special||attacker.character==='default' });
     }
   }
 
@@ -588,7 +613,7 @@ export class ArenaEngine {
       const t=this.segmentBox(previous.x,previous.y-20,owner.x-previous.x-(victim.x-before.x),owner.y-previous.y-(victim.y-before.y),before.x-HALF_WIDTH-20,before.y-HEIGHT-10,before.x+HALF_WIDTH+20,before.y+10);
       if(t===null||!this.fieldVisible(owner.x,owner.y-20,victim)) continue;
       owner.actionHit.push(victim.id);
-      hits.push({attacker:owner,victim,damage:rule.damage,power:rule.power,angle:35*owner.facing});
+      hits.push({attacker:owner,victim,damage:rule.damage,power:rule.power,angle:35*owner.facing,melee:true});
     }
   }
 
@@ -607,8 +632,10 @@ export class ArenaEngine {
         field.vy+=.5*this.dt;
         let first=2,contact:Platform|undefined;
         for(const p of this.platforms) {
-          if(p.oneWay&&(dy<=0||y+8>p.y+.15)) continue;
-          const t=this.segmentBox(x,y,dx,dy,p.x-6,p.y-8,p.x+p.width+6,p.y+p.height+8);
+          // One-way decks have a top surface; their sides and undersides do not block a toss.
+          const t=p.oneWay?this.oneWayContact(p,x,y,dx,dy,6,8):this.segmentBox(x,y,dx,dy,p.x-6,p.y-8,p.x+p.width+6,p.y+p.height+8);
+          const separating=Math.abs(x-(p.x-6))<TIME_EPSILON&&dx<=0||Math.abs(x-(p.x+p.width+6))<TIME_EPSILON&&dx>=0||Math.abs(y-(p.y-8))<TIME_EPSILON&&dy<0||Math.abs(y-(p.y+p.height+8))<TIME_EPSILON&&dy>=0;
+          if(!p.oneWay&&t===0&&separating)continue;
           if(t!==null&&t<first){first=t;contact=p;}
         }
         field.x=x+dx*Math.min(1,first);field.y=y+dy*Math.min(1,first);
@@ -641,7 +668,7 @@ export class ArenaEngine {
     });
   }
 
-  private hit({ attacker, victim, damage, power, angle, force = false, electricMs = 0, volley }: Hit): void {
+  private hit({ attacker, victim, damage, power, angle, force = false, electricMs = 0, volley, melee = false }: Hit): void {
     // Endurance allies stay immune even to the forced hits used by item explosions.
     if (this.config.mode === 'endurance' && attacker.id > 0 && victim.id > 0 && attacker.id !== victim.id) return;
     if ((!force && victim.id !== attacker.id && !this.isOpponent(attacker, victim)) || victim.stocks <= 0 || (victim.starMs ?? 0) > 0 || victim.invulnerableMs > 0 || victim.state === 'spawn' || victim.state === 'dodge' || (victim.state === 'down' && !force)) return;
@@ -664,8 +691,10 @@ export class ArenaEngine {
       if (!contact || !contact.advanced) victim.combo += 1;
       if (contact) contact.advanced = true;
       victim.electricMs = electricMs;
-      victim.hitstopMs = Math.max(victim.hitstopMs, damage, electricMs);
-      if (victim.id !== attacker.id) attacker.hitstopMs = Math.max(attacker.hitstopMs, damage * 5);
+      const impactStop=clamp(28+damage*1.2+power*2,34,66);
+      victim.hitstopMs = Math.max(victim.hitstopMs, impactStop, electricMs);
+      // A remote projectile landing must not immobilize its launcher elsewhere on the stage.
+      if (melee&&victim.id !== attacker.id) attacker.hitstopMs = Math.max(attacker.hitstopMs,clamp(impactStop*.6,24,42));
     }
     this.releaseGrab(victim);
     // A grabbed fighter hit by another source must not remain attached to its captor.
@@ -685,7 +714,7 @@ export class ArenaEngine {
     victim.platformId = null;
     victim.jumpCount = Math.max(1, victim.jumpCount);
     this.emit({ kind: 'hit', player: attacker.id<0?undefined:attacker.id, x: victim.x, y: victim.y - 20 });
-    this.effect('hit', victim.x, victim.y - 20, 230, 15 + damage);
+    this.effect('hit', victim.x, victim.y - 20, 170, 15 + damage,attacker.facing);
   }
 
   private breakShield(fighter: Fighter): void {
@@ -696,6 +725,14 @@ export class ArenaEngine {
     fighter.state = 'hurt';
     fighter.stunMs = 400;
     fighter.vx = 0;
+  }
+
+  private oneWayContact(platform:Platform,x:number,y:number,dx:number,dy:number,halfWidth=0,halfHeight=0):number|null {
+    if(dy<=TIME_EPSILON||y+halfHeight>platform.y+TIME_EPSILON)return null;
+    const t=(platform.y-halfHeight-y)/dy;
+    if(t<-TIME_EPSILON||t>1+TIME_EPSILON)return null;
+    const at=clamp(t,0,1),contactX=x+dx*at;
+    return contactX>=platform.x-halfWidth-TIME_EPSILON&&contactX<=platform.x+platform.width+halfWidth+TIME_EPSILON?at:null;
   }
 
   private segmentBox(x: number, y: number, dx: number, dy: number, left: number, top: number, right: number, bottom: number): number | null {
@@ -747,7 +784,12 @@ export class ArenaEngine {
         if (t !== null && t < first) { first = t; target = victim; }
       }
       for (const p of this.platforms) {
-        if (p.oneWay && projectile.kind !== 'rocket' && !projectile.downSpecial) continue;
+        if(p.oneWay){
+          if(projectile.kind!=='rocket'&&!projectile.downSpecial)continue;
+          const t=this.oneWayContact(p,origin.x,origin.y,travelX,travelY);
+          if(t!==null&&t<=first){first=t;target=undefined;}
+          continue;
+        }
         const t = this.segmentBox(origin.x, origin.y, travelX, travelY, p.x, p.y, p.x + p.width, p.y + p.height);
         // A shot on the surface travelling outward is leaving it, not impacting it.
         const leaving=(projectile.kind==='rocket'||projectile.downSpecial)&&t===0&&((Math.abs(origin.x-p.x)<TIME_EPSILON&&travelX<0)||(Math.abs(origin.x-p.x-p.width)<TIME_EPSILON&&travelX>0)||(Math.abs(origin.y-p.y)<TIME_EPSILON&&travelY<0)||(Math.abs(origin.y-p.y-p.height)<TIME_EPSILON&&travelY>0));
