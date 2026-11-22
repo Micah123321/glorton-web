@@ -60,12 +60,12 @@ export class InputBuffer {
     }
     if(event.code===b.up){
      if(event.down){this.upStart[i]=event.time;this.upUsed[i]=false;}
-     else {if(this.upStart[i]!==null)out[i].jump=true;this.upStart[i]=null;this.upUsed[i]=false;}
+     else {if(this.upStart[i]!==null){out[i].jump=true;if(!this.upUsed[i])out[i].jumpPressed=true;}this.upStart[i]=null;this.upUsed[i]=false;}
     }
     if(event.down&&(event.code===b.punch||event.code===b.special)){
      const combo=this.upStart[i]!==null&&!this.upUsed[i]&&event.time-this.upStart[i]!<=50;
      if(combo){out[i].upModifier=true;this.upUsed[i]=true;}
-     if(event.code===b.punch)out[i].punch=true;else {out[i].special=true;out[i].downModifier=this.held.has(b.down);if(out[i].downModifier)this.downUsed[i]=true;}
+     if(event.code===b.punch){out[i].punch=true;out[i].punchPressed=true;}else {out[i].special=true;out[i].specialPressed=true;out[i].downModifier=this.held.has(b.down);if(out[i].downModifier)this.downUsed[i]=true;}
     }
    });
   }
@@ -75,6 +75,10 @@ export class InputBuffer {
    if(this.upStart[i]!==null&&now-this.upStart[i]!>50&&!out[i].upModifier)out[i].jump=true;
   });
   return out;
+ }
+ cancel(code:string){
+  this.events=this.events.filter(event=>event.code!==code);this.held.delete(code);this.hardware.delete(code);
+  this.bindings.forEach((binding,seat)=>{if(binding.up===code){this.upStart[seat]=null;this.upUsed[seat]=false;}if(binding.down===code){this.downStart[seat]=null;this.downUsed[seat]=false;}});
  }
  reset(){this.events=[];this.held.clear();this.hardware.clear();this.upStart.fill(null);this.upUsed.fill(false);this.downStart.fill(null);this.downUsed.fill(false);}
 }

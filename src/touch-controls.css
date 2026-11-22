@@ -1,0 +1,122 @@
+.touch-controls { display: none; }
+
+html.touch-device .battle > .touch-controls {
+  --key: clamp(44px, 10vw, 54px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: center;
+  padding: 8px max(4px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  border-top: 1px solid #505150;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.touch-device .battle:has(> .touch-controls) {
+  display: grid;
+  grid-template-areas: 'bar' 'arena' 'lesson' 'controls' 'foot';
+  grid-template-columns: minmax(0, 1fr);
+}
+html.touch-device .battle > .battle-bar { grid-area: bar; }
+html.touch-device .battle > .arena-frame { grid-area: arena; align-self: center; }
+html.touch-device .battle > .lesson-strip { grid-area: lesson; }
+html.touch-device .battle > .battle-foot { grid-area: foot; }
+html.touch-device .battle > .touch-controls { grid-area: controls; }
+.touch-controls .touch-hint {
+  grid-column: 1 / -1;
+  color: #d1d2cd;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+.touch-hint b { color: var(--gold); }
+.touch-hint span { color: #adaea9; }
+.touch-directions, .touch-attacks {
+  display: grid;
+  grid-auto-rows: var(--key);
+  gap: 4px;
+  justify-self: center;
+  touch-action: none;
+}
+.touch-directions {
+  grid-template-columns: repeat(3, var(--key));
+  grid-template-areas: '. up .' 'left hub right' '. down .';
+}
+.touch-directions::before {
+  content: '';
+  grid-area: hub;
+  place-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #595b58;
+}
+.touch-attacks {
+  grid-template-columns: repeat(2, calc(var(--key) + 6px));
+  grid-template-areas: 'upSpecial special' 'punch punch' 'downSpecial shield';
+}
+.touch-controls [data-touch-action] {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid #626460;
+  border-radius: 8px;
+  background: #161818db;
+  box-shadow: inset 0 -3px #080909;
+  color: #eceee7;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-directions [data-touch-action] { font-size: 22px; }
+.touch-controls [data-touch-action=up] { grid-area: up; }
+.touch-controls [data-touch-action=left] { grid-area: left; }
+.touch-controls [data-touch-action=down] { grid-area: down; }
+.touch-controls [data-touch-action=right] { grid-area: right; }
+.touch-controls [data-touch-action=punch] {
+  grid-area: punch;
+  border-color: var(--gold);
+  color: #151510;
+  background: var(--gold);
+  box-shadow: inset 0 -3px #ad8c04;
+}
+.touch-controls [data-touch-action=special] { grid-area: special; border-color: #b7a559; color: #ffe387; }
+.touch-controls [data-touch-action=shield] { grid-area: shield; }
+.touch-controls [data-touch-action=upSpecial] { grid-area: upSpecial; }
+.touch-controls [data-touch-action=downSpecial] { grid-area: downSpecial; }
+html.touch-device .touch-controls button:not(:disabled):hover { color: #fff; }
+html.touch-device .touch-controls [data-touch-action=punch]:not(:disabled):hover { color: #151510; }
+html.touch-device .touch-controls button:is(.pressed, [aria-pressed=true], :active):not(:disabled) {
+  transform: translateY(2px);
+  background: #fff0a0;
+  color: #121310;
+  border-color: #fff0a0;
+  box-shadow: inset 0 2px #c6ac57;
+}
+
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 540px) {
+  html.touch-device #app:has(.battle > .touch-controls) {
+    padding: max(2px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  }
+  html.touch-device .battle:has(> .touch-controls) {
+    --reserve: 74px;
+    --rail: 140px;
+    --arena-height: calc(100svh - var(--reserve) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    grid-template-columns: 1fr min(calc(100% - 2 * var(--rail) - 12px), calc(1.5 * var(--arena-height))) 1fr;
+    grid-template-areas: 'hint bar bar' 'movement arena attacks' 'lesson lesson lesson' 'foot foot foot';
+    column-gap: 6px;
+  }
+  html.touch-device .battle:has(> .touch-controls):has(> .lesson-strip) { --reserve: 112px; }
+  html.touch-device .battle > .touch-controls { --key: 44px; display: contents; }
+  html.touch-device .battle .touch-hint { grid-area: hint; align-self: center; }
+  html.touch-device .battle .touch-hint span { display: none; }
+  html.touch-device .battle .touch-directions { grid-area: movement; align-self: center; }
+  html.touch-device .battle .touch-attacks { grid-area: attacks; align-self: center; }
+  html.touch-device .battle:has(> .touch-controls) > .battle-bar { min-height: 32px; gap: 6px; padding: 0 6px; font-size: 12px; }
+  html.touch-device .battle:has(> .touch-controls) > .battle-foot { padding: 3px 4px; gap: 3px 8px; font-size: 10px; }
+  html.touch-device .battle:has(> .touch-controls) > .lesson-strip { padding: 4px 8px; gap: 6px; font-size: 12px; }
+  html.touch-device .battle:has(> .touch-controls) .hud-disc { width: clamp(34px, 9svh, 48px); }
+  html.touch-device .battle:has(> .touch-controls) .hud-damage { font-size: 16px; -webkit-text-stroke-width: 2px; }
+}

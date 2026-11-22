@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {TouchInput,detectsTouchDevice,mergeControls} from './touch-input';
+import {InputBuffer} from './input';
+import {idleInput} from './game/model';
+
+test('touch detection supports phones, coarse pointers and iPad desktop mode without enabling a desktop browser',()=>{
+ assert.equal(detectsTouchDevice(false,0,'Mozilla Windows Chrome','Win32'),false);
+ assert.equal(detectsTouchDevice(true,1,'Mozilla Android','Linux'),true);
+ assert.equal(detectsTouchDevice(false,5,'Mozilla iPhone','iPhone'),true);
+ assert.equal(detectsTouchDevice(false,5,'Mozilla Macintosh','MacIntel'),true);
+ assert.equal(detectsTouchDevice(false,0,'Mozilla Macintosh','MacIntel'),false);
+});
+test('independent fingers combine movement, shielding and attack without releasing each other',()=>{
+ const input=new TouchInput();input.press(1,0,'right',10);input.press(2,0,'shield',11);input.press(3,0,'punch',12);
+ let controls=input.sample(20)[0];assert.equal(controls.right,true);assert.equal(controls.shield,true);assert.equal(controls.punch,true);
+ input.release(3,21);controls=input.sample(30)[0];assert.equal(controls.punch,false);assert.equal(controls.right,true);assert.equal(controls.shield,true);
+ input.release(1,31);assert.equal(input.sample(40)[0].right,false);assert.equal(input.sample(40)[0].shield,true);
+});
+test('two fingers on the same movement key keep it held until the final release',()=>{
+ const input=new TouchInput();input.press(1,0,'left',1);input.press(2,0,'left',2);input.release(1,3);assert.equal(input.sample(10)[0].left,true);input.release(2,11);assert.equal(input.sample(20)[0].left,false);
+});
+test('short touch taps survive between simulation frames and fire only once',()=>{
+ const input=new TouchInput();input.press(1,0,'punch',1);input.release(1,2);assert.equal(input.sample(16)[0].punch,true);assert.equal(input.sample(32)[0].punch,false);
+ input.press(2,0,'special',33);assert.equal(input.sample(48)[0].special,true);assert.equal(input.sample(64)[0].special,false);
+});
+for(const action of ['upSpecial','downSpecial'] as const)test(action+' is a single attack pulse with no lingering jump or drop',()=>{
+ const input=new TouchInput();input.press(1,0,action,5);input.release(1,6);const first=input.sample(16)[0];assert.equal(first.special,true);assert.equal(first.upModifier,action==='upSpecial');assert.equal(first.downModifier,action==='downSpecial');assert.equal(first.jump,false);assert.equal(first.down,false);assert.deepEqual(input.sample(32)[0],idleInput());
+});
+test('manual down and remote chord keeps the existing drop-through delay',()=>{
+ const input=new TouchInput();input.press(1,0,'down',0);assert.equal(input.sample(50)[0].down,false);input.press(2,0,'special',60);const combo=input.sample(70)[0];assert.equal(combo.special,true);assert.equal(combo.downModifier,true);assert.equal(combo.down,false);
+ input.release(2,80);assert.equal(input.sample(120)[0].down,true);
+});
+test('up taps jump and holding jump retains the existing delayed second-jump behavior',()=>{
+ const input=new TouchInput();input.press(1,0,'up',0);input.release(1,10);assert.equal(input.sample(16)[0].jump,true);assert.equal(input.sample(32)[0].jump,false);input.press(2,0,'up',33);assert.equal(input.sample(100)[0].jump,true);assert.equal(input.sample(120)[0].jump,true);
+});
+test('reset discards all touch state and queued skills while unknown releases are harmless',()=>{
+ const input=new TouchInput();input.press(1,0,'right',0);input.press(2,0,'downSpecial',1);input.reset();input.release(1,2);input.release(999,3);assert.deepEqual(input.sample(16),[idleInput(),idleInput(),idleInput(),idleInput()]);
+});
+test('virtual controls target the chosen human seat without changing keyboard state',()=>{
+ const touch=new TouchInput(),keyboard=new InputBuffer();keyboard.feed('KeyD',true,0);touch.press(1,2,'punch',1);const physical=keyboard.sample(16),virtual=touch.sample(16);assert.equal(virtual[0].punch,false);assert.equal(mergeControls(physical[2],virtual[2]).punch,true);assert.equal(mergeControls(physical[0],virtual[0]).right,true);touch.reset();assert.equal(keyboard.sample(32)[0].right,true);
+});
+test('pointer transfer releases the original direction before holding the next',()=>{
+ const input=new TouchInput();input.press(1,0,'left',0);input.cancel(1);input.press(1,0,'right',20);const out=input.sample(32)[0];assert.equal(out.left,false);assert.equal(out.right,true);
+});
+for(const action of ['left','right','shield'] as const)test('a very short '+action+' tap survives a single frame and then releases',()=>{
+ const input=new TouchInput();input.press(1,0,action,1);input.release(1,2);assert.equal(input.sample(16)[0][action],true);assert.equal(input.sample(32)[0][action],false);
+});
+test('cancelled pointers discard buffered shortcuts and movement without cancelling another finger',()=>{
+ const input=new TouchInput();input.press(1,0,'upSpecial',1);input.press(2,0,'left',2);input.press(3,0,'shield',3);input.cancel(1);input.cancel(2);const out=input.sample(16)[0];assert.equal(out.special,false);assert.equal(out.left,false);assert.equal(out.shield,true);input.cancel(3);assert.equal(input.sample(32)[0].shield,false);
+});

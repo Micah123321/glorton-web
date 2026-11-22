@@ -25,7 +25,7 @@ const WINDOWS: Partial<Record<Action, readonly [number, number]>> = {
   special: [9, 14], upSpecial: [3, 9], getup: [3, 7],
 };
 interface Hit { attacker: Fighter; victim: Fighter; damage: number; power: number; angle: number; force?: boolean; electricMs?: number; volley?: ProjectileVolley; melee?:boolean }
-interface Memory { previous: ControlInput; downMs: number; shieldBroken: boolean; navigation?:NavigationRoute; navigationRetryMs?:number; buffered?:{punch:boolean;special:boolean;upModifier:boolean;downModifier:boolean;expiresMs:number}; travelX?: number; travelY?: number; nextVy?: number }
+interface Memory { previous: ControlInput; downMs: number; shieldBroken: boolean; navigation?:NavigationRoute; navigationRetryMs?:number; buffered?:{punch:boolean;special:boolean;jump:boolean;upModifier:boolean;downModifier:boolean;expiresMs:number}; travelX?: number; travelY?: number; nextVy?: number }
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 export class ArenaEngine {
@@ -131,6 +131,9 @@ export class ArenaEngine {
       fighter.electricMs = subtract(fighter.electricMs ?? 0, this.stepMs);
       if (fighter.hitstopMs > 0) {
         fighter.hitstopMs = subtract(fighter.hitstopMs, this.stepMs);
+        // Flash movie clips keep playing while Paralized freezes physical movement.
+        this.advanceAction(fighter, true);
+        if(fighter.action!=='none')active.add(fighter.id);
         mem.previous = { ...controls[fighter.id] };
         continue;
       }
@@ -170,7 +173,7 @@ export class ArenaEngine {
       grabbed.add(attacker.id);grabbed.add(victim.id);
     }
     for (const fighter of this.fighters) {
-      if (active.has(fighter.id) && fighter.action !== 'none' && fighter.actionMs + TIME_EPSILON >= this.length(fighter) * FRAME_MS) this.finishAction(fighter);
+      if (fighter.stocks > 0 && fighter.action !== 'none' && fighter.actionMs + TIME_EPSILON >= this.actionDuration(fighter)) this.finishAction(fighter);
     }
     this.resolveStocks();
     if (this.phase === 'playing' && this.config.rule === 'time' && this.config.mode !== 'tutorial' && this.config.timeLimitMs !== 0) {
@@ -221,24 +224,25 @@ export class ArenaEngine {
     const mem=this.memory[fighter.id];
     if(this.config.ai?.[fighter.id]||['spawn','grabbed','down','eliminated'].includes(fighter.state)){mem.buffered=undefined;return input;}
     if(mem.buffered&&this.timeMs>mem.buffered.expiresMs+TIME_EPSILON)mem.buffered=undefined;
-    const punch=input.punch&&!mem.previous.punch,special=input.special&&!mem.previous.special;
+    const punch=!!input.punch&&(!!input.punchPressed||!mem.previous.punch),special=!!input.special&&(!!input.specialPressed||!mem.previous.special);
+    const jump=!!input.jump&&!input.upModifier&&(!!input.jumpPressed||!mem.previous.jump);
     const busy=fighter.hitstopMs>0||fighter.action!=='none'||fighter.stunMs>this.stepMs;
-    if(punch||special){
-      mem.buffered=busy?{punch,special,upModifier:input.upModifier,downModifier:Boolean(input.downModifier||input.down),expiresMs:this.timeMs+100}:undefined;
+    if(punch||special||jump){
+      mem.buffered=busy?{punch,special,jump,upModifier:input.upModifier,downModifier:Boolean(input.downModifier||input.down),expiresMs:this.timeMs+100}:undefined;
       return input;
     }
     if(!busy&&mem.buffered){
       const pending=mem.buffered;mem.buffered=undefined;
       // Replayed taps need a fresh edge even when the physical key is still held.
       mem.previous={...mem.previous,punch:false,special:false};
-      return {...input,punch:pending.punch,special:pending.special,upModifier:pending.upModifier,downModifier:pending.downModifier,down:pending.downModifier};
+      return {...input,punch:pending.punch,special:pending.special,jump:pending.jump||input.jump,punchPressed:pending.punch,specialPressed:pending.special,jumpPressed:pending.jump,upModifier:pending.upModifier,downModifier:pending.downModifier,down:pending.downModifier};
     }
     return input;
   }
 
   private control(fighter: Fighter, input: ControlInput): void {
     const mem = this.memory[fighter.id];
-    const pressed = (key: keyof ControlInput) => input[key] && !mem.previous[key];
+    const pressed = (key: keyof ControlInput) => input[key] && (!mem.previous[key] || (key==='punch'&&input.punchPressed) || (key==='special'&&input.specialPressed));
     if (fighter.state === 'down') {
       // Fighter.Attack and DoFighter check TimeKo before its tick increment.
       if ((pressed('punch') || pressed('special')) && mem.downMs > fighter.damage * 10 + TIME_EPSILON) {
@@ -251,7 +255,16 @@ export class ArenaEngine {
       mem.downMs = this.advanceTime(mem.downMs);
       return;
     }
-    if (fighter.stunMs > 0 || fighter.action !== 'none') return;
+    if (fighter.stunMs > 0) return;
+    if (fighter.action !== 'none') {
+      // Ordinary air attacks keep directional control; recovery and committed skills keep their trajectory.
+      if (!fighter.grounded && (fighter.action==='airPunch'||fighter.action==='special')) {
+        const direction=Number(input.right)-Number(input.left);
+        if(direction){fighter.facing=direction>0?1:-1;fighter.vx=direction*8*CHARACTER[fighter.character].speed;}
+        if(input.down&&!input.downModifier)fighter.vy=8;
+      }
+      return;
+    }
     if (fighter.state === 'hurt' || fighter.state === 'thrown') fighter.state = fighter.grounded ? 'idle' : 'air';
     const direction = Number(input.right) - Number(input.left);
     if (input.shield && !mem.shieldBroken && fighter.shield > 0 && fighter.grounded) {
@@ -352,10 +365,16 @@ export class ArenaEngine {
     return LENGTHS[fighter.action];
   }
 
-  private advanceAction(fighter: Fighter): void {
+  private actionDuration(fighter:Fighter):number {
+    // Original Animate releases control on entering the last authored frame.
+    return (this.length(fighter)-(fighter.action==='downSpecial'?0:1))*FRAME_MS;
+  }
+
+  private advanceAction(fighter: Fighter, clockOnly=false): void {
     if (fighter.action === 'none') return;
     fighter.actionMs = this.advanceTime(fighter.actionMs);
     fighter.actionFrame = Math.min(this.length(fighter), Math.floor((fighter.actionMs + TIME_EPSILON) / FRAME_MS) + 1);
+    if(clockOnly)return;
     if (fighter.action === 'downSpecial' && fighter.character === 'coffee') {
       const rule = DOWN_SPECIALS.coffee;
       const elapsed = fighter.actionMs - rule.windupMs;
@@ -687,6 +706,7 @@ export class ArenaEngine {
       if (victim.shield === 0) this.breakShield(victim);
       if (!force) return;
     } else {
+      this.memory[victim.id].buffered=undefined;
       victim.damage = Math.min(999, victim.damage + Math.floor(damage * (contact?.combo ?? victim.combo) / 2));
       if (!contact || !contact.advanced) victim.combo += 1;
       if (contact) contact.advanced = true;

@@ -12,7 +12,7 @@ export interface Fighter {
  aiCooldownMs:number; platformId:string|null; dropMs:number; targetId:number|null;
  skin?:string; team?:number; score?:number; heldItem?:ItemKind|null; starMs?:number; electricMs?:number; aiTargetId?:number|null;
 }
-export interface ControlInput {left:boolean;right:boolean;down:boolean;shield:boolean;jump:boolean;punch:boolean;special:boolean;upModifier:boolean;downModifier?:boolean;}
+export interface ControlInput {left:boolean;right:boolean;down:boolean;shield:boolean;jump:boolean;punch:boolean;special:boolean;upModifier:boolean;downModifier?:boolean;punchPressed?:boolean;specialPressed?:boolean;jumpPressed?:boolean;}
 export const idleInput = ():ControlInput => ({left:false,right:false,down:false,shield:false,jump:false,punch:false,special:false,upModifier:false});
 export interface MatchConfig {
  mode:Mode; characters:CharacterId[]; stocks:number; seed:number; stage?:StageId;

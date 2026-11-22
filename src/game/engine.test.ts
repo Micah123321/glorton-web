@@ -409,7 +409,7 @@ test('all actions retain 30fps frame windows and real duration at both step rate
       }
     }
     assert.equal(f.action, 'none');
-    const duration = ticks * stepMs, expected = frames * 1000 / 30;
+    const duration = ticks * stepMs, expected = (frames - 1) * 1000 / 30;
     assert.ok(duration + 1e-7 >= expected && duration - expected < stepMs + 1e-7);
     if (stepMs === STEP_MS) near(duration, expected);
   }
@@ -557,7 +557,7 @@ test('all six fighters use original weight, speed and special timeline lengths',
       const f=e.fighters[0]; f.x=650;
       (e as unknown as {start(f:Fighter,a:Action):void}).start(f,action);
       let ticks=0; while(f.action!=='none'&&ticks<200){e.step([]);ticks++;}
-      const duration=ticks*hz, expectedMs=(action==='special'?c.specialFrames:c.upFrames)*1000/30;
+      const duration=ticks*hz, expectedMs=((action==='special'?c.specialFrames:c.upFrames)-1)*1000/30;
       assert.ok(duration+1e-7>=expectedMs&&duration-expectedMs<hz+1e-7, character+' '+action);
     }
   }

@@ -1,0 +1,19 @@
+import {chromium} from '@playwright/test';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const target='http://127.0.0.1:5173',dir='artifacts/attack-response/live';fs.mkdirSync(dir,{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'}),results=[];
+try{for(const [kind,width]of [['jump',1440],['jump',390],['air',1440]]){
+ const context=await browser.newContext({viewport:{width,height:width===390?844:1000}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url());});
+ try{
+  await page.goto(target);await page.waitForFunction(()=>window.__ARENA__?.route==='home');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="peach"]').click();await page.locator('[data-player="1"][data-character="trash"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();await page.waitForFunction(()=>window.__ARENA__?.engine?.timeMs>3200&&window.__ARENA__.assets().pending===0);
+  await page.evaluate(()=>{const a=window.__ARENA__,e=a.engine;a.input.reset();e.projectiles=[];e.effects=[];e.explosions=[];e.specialFields=[];e.fighters.forEach((f,i)=>Object.assign(f,{x:i?800:500,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',action:'none',actionMs:0,actionFrame:0,spawnMs:0,invulnerableMs:0,stunMs:0,hitstopMs:0,damage:0,combo:2,jumpCount:0,fired:false,actionHit:[]}));});
+  let state;
+  if(kind==='jump'){
+   await page.keyboard.press('KeyJ');await page.waitForFunction(()=>{const f=window.__ARENA__.engine.fighters[0];return f.action==='punch'&&f.actionMs>=120;});const at=await page.evaluate(()=>window.__ARENA__.engine.timeMs);await page.keyboard.press('KeyW');await page.waitForFunction(()=>{const f=window.__ARENA__.engine.fighters[0];return f.jumpCount===1&&f.vy<0&&f.action==='none';});state=await page.evaluate(at=>{const e=window.__ARENA__.engine;return {delay:e.timeMs-at,x:e.fighters[0].x,y:e.fighters[0].y,jumps:e.fighters[0].jumpCount};},at);assert.ok(state.delay<=130);
+  }else{
+   await page.keyboard.press('KeyW');await page.waitForFunction(()=>window.__ARENA__.engine.fighters[0].jumpCount===1);await page.keyboard.down('KeyD');await page.keyboard.press('KeyJ');await page.waitForFunction(()=>window.__ARENA__.engine.fighters[0].action==='airPunch');await page.keyboard.up('KeyD');const time=await page.evaluate(()=>window.__ARENA__.engine.timeMs);await page.keyboard.down('KeyA');await page.waitForFunction(()=>window.__ARENA__.engine.fighters[0].vx<0);state=await page.evaluate(time=>{const e=window.__ARENA__.engine,f=e.fighters[0];return {delay:e.timeMs-time,action:f.action,facing:f.facing,vx:f.vx,x:f.x,y:f.y};},time);assert.equal(state.action,'airPunch');assert.equal(state.facing,-1);assert.ok(state.delay<=70);await page.keyboard.up('KeyA');
+  }
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);const screenshot=dir+'/'+kind+'-'+width+'.png';await page.screenshot({path:screenshot,fullPage:true});results.push({kind,width,state,errors,screenshot});console.log(kind+' '+width+' '+JSON.stringify(state));
+ }catch(error){await page.screenshot({path:dir+'/failed-'+kind+'-'+width+'.png',fullPage:true}).catch(()=>{});console.log(await page.evaluate(()=>({route:window.__ARENA__?.route,state:window.__ARENA__?.snapshot(),errors:document.body.innerText.slice(0,700)})));throw error;}finally{await context.close();}
+}fs.writeFileSync(dir+'/results.json',JSON.stringify({url:target,results},null,2));}finally{await browser.close();}
