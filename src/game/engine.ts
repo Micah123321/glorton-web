@@ -2,7 +2,7 @@ import { CHARACTER, STEP_MS, idleInput } from './model';
 import type { Action, CharacterId, CombatEvent, ControlInput, Effect, Explosion, Fighter, Item, ItemKind, MatchConfig, Platform, Projectile, ProjectileVolley, Ranking, SpecialField } from './model';
 import { getStage, platformsAt } from './stage';
 import {planPlatformRoute,type NavigationRoute} from './ai-navigation';
-import { COFFEE_SPECIAL, DOWN_SPECIALS, STRAWBERRY_BEAM, TRASH_SCATTER, PENCIL_FAN_MAX_HITS, ITEM_SPAWNS, PEACH_ROCKET_SOCKET, PROJECTILE_RULES, SPECIAL_SHOTS, UPPER_MOTION } from './combat-rules';
+import { COFFEE_SPECIAL, DOWN_SPECIALS, STRAWBERRY_BEAM, TRASH_SCATTER, PENCIL_FAN_MAX_HITS, ITEM_SPAWNS, PEACH_ROCKET_SOCKET, PROJECTILE_RULES, SPECIAL_SHOTS, UPPER_MOTION, UPPER_ATTACKS } from './combat-rules';
 
 // Independent TS implementation. Coordinates are feet positions, velocities are per 25ms step.
 // Verified rules: movement 4, gravity .5, jumps -9, shield -.2/+.1,
@@ -361,7 +361,7 @@ export class ArenaEngine {
   private length(fighter: Fighter): number {
     if (fighter.action === 'downSpecial') return DOWN_SPECIALS[fighter.character].frames;
     if (fighter.action === 'special') return CHARACTER[fighter.character].specialFrames;
-    if (fighter.action === 'upSpecial') return CHARACTER[fighter.character].upFrames;
+    if (fighter.action === 'upSpecial') return fighter.character==='strawberry'?UPPER_ATTACKS.strawberry.frames:CHARACTER[fighter.character].upFrames;
     return LENGTHS[fighter.action];
   }
 
@@ -543,7 +543,8 @@ export class ArenaEngine {
       }
       return;
     }
-    const window = special && attacker.character === 'default' ? [3, 9] : upper && attacker.character === 'default' ? [11, 19] : upper && attacker.character === 'aubergine' ? [8, 15] : WINDOWS[attacker.action];
+    const upperRule=upper&&(attacker.character==='strawberry'||attacker.character==='default')?UPPER_ATTACKS[attacker.character]:undefined;
+    const window = upperRule?[upperRule.firstFrame,upperRule.lastFrame]:special && attacker.character === 'default' ? [3, 9] : upper && attacker.character === 'aubergine' ? [8, 15] : WINDOWS[attacker.action];
     if (!window || frame < window[0] || frame > window[1]) return;
     if (attacker.action === 'special' && attacker.character === 'strawberry' && !attacker.fired) {
       attacker.fired = true;
@@ -569,12 +570,14 @@ export class ArenaEngine {
         if (forward < -18 || forward > 42 || vertical < -65 || vertical > 24) continue;
         damage = 10; power = 6; angle = (attacker.action === 'uppercut' ? 90 : 80) * attacker.facing;
       } else if (attacker.action === 'upSpecial') {
-        if (attacker.character === 'aubergine') {
+        if(upperRule){
+          if(forward < -upperRule.back||forward > upperRule.forward||vertical < -upperRule.above||vertical > upperRule.below)continue;
+        } else if (attacker.character === 'aubergine') {
           if (forward < -24 || forward > 45 || vertical > -30 || vertical < -110) continue;
           angle = 85 * attacker.facing;
         } else if (forward < -16 || forward > 45 || Math.abs(vertical) > 50 || (attacker.character === 'default' && vertical > 5)) continue;
-        damage = 20; power = attacker.character === 'default' ? 5 : 4;
-        if (attacker.character === 'default') electricMs = 300;
+        damage = upperRule?.damage??20; power = upperRule?.power??4;
+        electricMs = upperRule?.electricMs??0;
       } else {
         if (Math.abs(vertical) > 32 || forward < -20 || forward > (attacker.action === 'runPunch' ? 52 : 42)) continue;
         if (forward < 0 && (attacker.action === 'punch' || attacker.action === 'runPunch') && victim.state !== 'shield') {

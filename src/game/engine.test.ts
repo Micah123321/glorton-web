@@ -211,7 +211,7 @@ test('interrupting a captor releases the victim', () => {
 test('upper special is consumed in air, restores on landing and consumes remaining jumps', () => {
   const e = match(); const f = e.fighters[0]; Object.assign(f, { y: 80, grounded: false, platformId: null, jumpCount: 1 });
   step(e, 1, { special: true, upModifier: true }); assert.equal(f.upSpecialReady, false);
-  step(e, 14); assert.equal(f.action, 'none'); assert.equal(f.jumpCount, 3);
+  step(e, 19); assert.equal(f.action, 'none'); assert.equal(f.jumpCount, 3);
   step(e, 1, { special: true, upModifier: true }); assert.equal(f.action, 'none');
   Object.assign(f, { x: 500, y: 150, vy: 6 }); step(e); assert.equal(f.upSpecialReady, true); assert.equal(f.jumpCount, 0);
 });
@@ -393,7 +393,7 @@ test('all actions retain 30fps frame windows and real duration at both step rate
   const actions: [CharacterId, Action, number][] = [
     ['strawberry', 'punch', 7], ['strawberry', 'runPunch', 13], ['strawberry', 'airPunch', 11],
     ['strawberry', 'uppercut', 8], ['strawberry', 'special', 15], ['peach', 'special', 12],
-    ['strawberry', 'upSpecial', 10], ['peach', 'upSpecial', 20], ['strawberry', 'backThrow', 7],
+    ['strawberry', 'upSpecial', 14], ['peach', 'upSpecial', 20], ['strawberry', 'backThrow', 7],
     ['strawberry', 'getup', 10], ['strawberry', 'dodge', 13],
   ];
   for (const [character, action, frames] of actions) for (const stepMs of [LEGACY_STEP_MS, STEP_MS]) {
@@ -557,7 +557,7 @@ test('all six fighters use original weight, speed and special timeline lengths',
       const f=e.fighters[0]; f.x=650;
       (e as unknown as {start(f:Fighter,a:Action):void}).start(f,action);
       let ticks=0; while(f.action!=='none'&&ticks<200){e.step([]);ticks++;}
-      const duration=ticks*hz, expectedMs=((action==='special'?c.specialFrames:c.upFrames)-1)*1000/30;
+      const duration=ticks*hz, expectedMs=((action==='special'?c.specialFrames:character==='strawberry'?14:c.upFrames)-1)*1000/30;
       assert.ok(duration+1e-7>=expectedMs&&duration-expectedMs<hz+1e-7, character+' '+action);
     }
   }
@@ -688,7 +688,7 @@ test('aubergine upper special only hits above thirty pixels with near-vertical l
 });
 
 test('default upper special starts electricity after frame ten and rejects targets below', () => {
-  for(const [frame,vertical,damage] of [[10,-10,0],[11,-10,20],[11,10,0]]) {
+  for(const [frame,vertical,damage] of [[10,-10,0],[11,-10,26],[11,15,26],[11,16,0]]) {
     const e=match({characters:['default','peach']}); const [a,b]=e.fighters;
     Object.assign(a,{action:'upSpecial',state:'attack',actionFrame:frame}); Object.assign(b,{x:a.x+10,y:a.y+vertical});
     const hits:unknown[]=[];const combat=e as unknown as {attack(f:Fighter,h:unknown[]):void;hit(h:unknown):void};

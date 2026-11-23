@@ -44,10 +44,10 @@ for(const rate of [STEP_MS,25]) {
  });
  test('trash vortex pulls before releasing a single outward hit at '+rate,()=>{
   const e=match('trash',rate),b=e.fighters[1];b.x=585;cast(e);step(e,500);assert.ok(b.x<565);assert.equal(b.damage,0);
-  step(e,500);assert.equal(b.damage,18);assert.ok(b.vx>0);assert.equal(e.fighters[0].damage,0);
+  step(e,500);assert.equal(b.damage,14);assert.ok(b.vx>0);assert.equal(e.fighters[0].damage,0);
  });
  test('coffee dash hits once and stops at solid terrain at '+rate,()=>{
-  const e=match('coffee',rate),[a,b]=e.fighters;b.x=575;cast(e);step(e,430);assert.equal(b.damage,22);assert.equal(a.damage,0);
+  const e=match('coffee',rate),[a,b]=e.fighters;b.x=575;cast(e);step(e,430);assert.equal(b.damage,30);assert.equal(a.damage,0);
   const w=match('coffee',rate);Object.assign(w.fighters[0],{x:850,y:254.05,grounded:true,platformId:'roof'});Object.assign(w.fighters[1],{x:940,y:254.05,platformId:'roof'});
   cast(w);step(w,450);const wall=w.platforms.find(p=>p.id==='right-block')!;assert.ok(w.fighters[0].x<=wall.x-14+.01);assert.equal(w.fighters[1].damage,0);
  });
@@ -118,5 +118,5 @@ test('down chord spans input samples without dropping through; down alone still 
 });
 test('coffee dash detects an opponent crossing the whole fighter between frames',()=>{
  for(const rate of [STEP_MS,25]){const e=match('coffee',rate),[a,b]=e.fighters;Object.assign(a,{y:100,grounded:false,platformId:null});cast(e);step(e,100);
- Object.assign(b,{x:620,y:a.y,grounded:false,platformId:null,state:'hurt',stunMs:1000,vx:-240,vy:0});step(e,rate);assert.equal(b.damage,22);assert.equal(a.damage,0);}
+ Object.assign(b,{x:620,y:a.y,grounded:false,platformId:null,state:'hurt',stunMs:1000,vx:-240,vy:0});step(e,rate);assert.equal(b.damage,30);assert.equal(a.damage,0);}
 });

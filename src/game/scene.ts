@@ -130,7 +130,7 @@ function specialField(c:Ctx,f:SpecialField){
     c.globalAlpha=Math.min(1,left/75);ellipse(c,0,0,r,r,'rgba(66,116,103,.09)');
     if(release){const wave=r*(.22+.78*Math.min(1,p*2));ring(c,wave,'#465d57',4);ring(c,wave,'#cbecd0',2);}
     c.rotate(f.facing*age*.005);for(let i=0;i<5;i++){
-      const q=(age/650+i*.23)%1,d=release?30+82*p:16+91*(1-q);c.rotate(TAU/5);
+      const q=(age/650+i*.23)%1,d=release?r*(30+82*p)/115:r*(16+91*(1-q))/115;c.rotate(TAU/5);
       ring(c,d,'#465e57',3.1,-.74,-.06);ring(c,d,'#acd0b9',1.5,-.7,-.08);
       c.save();c.translate(d,0);c.rotate(i+age*.008);poly(c,[-4,-2,0,-4,4,-2,3,2,-2,3],'#adb7ab','#394d4b',1);
       rect(c,-1,-1,2,2,'#55645f');c.restore();

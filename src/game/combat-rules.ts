@@ -12,6 +12,12 @@ export const STRAWBERRY_BEAM = {near:20,range:220,nearDamage:10,farDamage:6,near
 export const TRASH_SCATTER = {speed:15,vy:0,lifeMs:500,damage:6,power:3,gravity:.5,angle:45,maxHits:3} as const;
 export const PENCIL_FAN_MAX_HITS = 2;
 
+// Active frames are inclusive at 30 fps; bounds use relative fighter foot positions.
+export const UPPER_ATTACKS = {
+ strawberry:{firstFrame:3,lastFrame:13,frames:14,back:24,forward:65,above:70,below:70,damage:26,power:4,electricMs:0},
+ default:{firstFrame:11,lastFrame:19,frames:19,back:24,forward:65,above:75,below:15,damage:26,power:5,electricMs:300},
+} as const;
+
 export const PROJECTILE_RULES: Record<Projectile['kind'], {speed:number;vy:number;lifeMs:number;damage:number;power:number;gravity:number;angle:number;electricMs?:number}> = {
  bullet: {speed:20,vy:0,lifeMs:3000,damage:10,power:3,gravity:0,angle:45},
  rocket: {speed:7.5,vy:-7.5*Math.sqrt(3),lifeMs:3000,damage:25,power:10,gravity:0.5,angle:45},
@@ -21,7 +27,7 @@ export const PROJECTILE_RULES: Record<Projectile['kind'], {speed:number;vy:numbe
  garbage: {speed:8,vy:-2,lifeMs:650,damage:8,power:3,gravity:0.3,angle:45},
 };
 export const UPPER_MOTION: Record<CharacterId, {dampingUntil:number;damping:number;speed:number;liftUntil?:number}> = {
- strawberry:{dampingUntil:2,damping:0.5,speed:-8},
+ strawberry:{dampingUntil:2,damping:0.5,speed:-8,liftUntil:10},
  peach:{dampingUntil:6,damping:0.5,speed:-7,liftUntil:13},
  trash:{dampingUntil:9,damping:0.5,speed:-6},
  coffee:{dampingUntil:2,damping:0.5,speed:-8},
@@ -37,10 +43,10 @@ export const SPECIAL_SHOTS: Partial<Record<CharacterId, {frame:number;kind:Proje
 export const DOWN_SPECIALS: Record<CharacterId, {name:string;description:string;cooldownMs:number;frames:number;windupMs:number;durationMs:number;radius:number;damage:number;power:number;color:number}> = {
  strawberry:{name:'荆棘绽放',description:'向两侧展开荆棘地波，逐段击飞近处敌人。',cooldownMs:6000,frames:24,windupMs:180,durationMs:520,radius:100,damage:24,power:6,color:0xe75272},
  peach:{name:'蜜桃爆弹',description:'放下一枚延时爆弹，1.2 秒后爆炸，自身免伤。',cooldownMs:8000,frames:18,windupMs:180,durationMs:1550,radius:100,damage:30,power:8,color:0xffae72},
- trash:{name:'废铁旋涡',description:'吸引周围敌人，蓄力后向外震开；举盾可抵挡。',cooldownMs:7000,frames:36,windupMs:180,durationMs:1000,radius:115,damage:18,power:8,color:0x83b8a0},
- coffee:{name:'浓缩冲刺',description:'向前高速突进，以热咖啡尾迹撞开敌人。',cooldownMs:6000,frames:21,windupMs:120,durationMs:300,radius:42,damage:22,power:5,color:0xe2aa58},
+ trash:{name:'废铁旋涡',description:'吸引周围敌人，蓄力后向外震开；举盾可抵挡。',cooldownMs:7000,frames:36,windupMs:180,durationMs:1000,radius:90,damage:14,power:8,color:0x83b8a0},
+ coffee:{name:'浓缩冲刺',description:'向前高速突进，以热咖啡尾迹撞开敌人。',cooldownMs:6000,frames:21,windupMs:120,durationMs:300,radius:42,damage:30,power:5,color:0xe2aa58},
  default:{name:'过载电场',description:'展开逐渐扩张的电场，电击并短暂麻痹敌人。',cooldownMs:7000,frames:24,windupMs:180,durationMs:900,radius:105,damage:20,power:4,color:0x69d9ff},
- aubergine:{name:'千钉扇雨',description:'向上扇射五支重型铅笔，沿抛物线落向前方。',cooldownMs:6000,frames:24,windupMs:200,durationMs:2400,radius:160,damage:12,power:3.5,color:0xc594ed},
+ aubergine:{name:'千钉扇雨',description:'向上扇射五支重型铅笔，沿抛物线落向前方。',cooldownMs:6000,frames:24,windupMs:200,durationMs:2400,radius:160,damage:16,power:3.5,color:0xc594ed},
 };
 
 // ItemGen chooses one of SpawnH1..4. Shape 843 spans x=0..111; sprite 844

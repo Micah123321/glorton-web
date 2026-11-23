@@ -12,7 +12,7 @@ function cast(e:ArenaEngine,action:Action,ms=2000){let peak=0,combo=0;for(let i=
 for(const stepMs of [25,STEP_MS]){
  for(const facing of [-1,1] as const){
   test('volley keeps a close-range advantage without combo multiplication '+stepMs+' '+facing,()=>{
-   for(const [character,action,cap]of [['trash','upSpecial',18],['aubergine','downSpecial',24]] as const){
+   for(const [character,action,cap]of [['trash','upSpecial',18],['aubergine','downSpecial',32]] as const){
     const e=arena(character,stepMs);e.fighters[0].facing=facing;e.fighters[1].x=500+10*facing;
     const result=cast(e,action);assert.equal(result.peak,cap,character);assert.equal(result.combo,3);
     assert.equal(e.fighters[0].damage,0);assert.ok(e.projectiles.every(p=>p.ageMs<=p.lifeMs+stepMs));
