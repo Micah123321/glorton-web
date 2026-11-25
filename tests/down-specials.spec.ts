@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-const skills=[['strawberry','荆棘绽放'],['peach','蜜桃爆弹'],['trash','废铁旋涡'],['coffee','浓缩冲刺'],['default','过载电场'],['aubergine','千钉扇雨']] as const;
+const skills=[['strawberry','荆棘绽放'],['peach','蜜桃爆弹'],['trash','废铁旋涡'],['coffee','浓缩冲刺'],['default','过载电场'],['aubergine','天降飞剑']] as const;
 async function start(page:Page,character:string){
  await page.goto('/');await page.locator('[data-action="versus"]').click();
  await expect(page.locator('[data-character="'+character+'"] .fighter-skill')).toBeVisible();

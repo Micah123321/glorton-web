@@ -5,7 +5,7 @@ import { InputBuffer } from '../input';
 import { CHARACTER, STEP_MS, idleInput } from './model';
 import type { Action, CharacterId, ControlInput, Fighter, MatchConfig } from './model';
 import { getStage, platformsAt } from './stage';
-import { ITEM_SPAWNS } from './combat-rules';
+import { DEFENSE, ITEM_SPAWNS, shieldCost } from './combat-rules';
 
 // Synthetic in-memory matches only; no browser, storage or services.
 const input = (patch: Partial<ControlInput> = {}): ControlInput => ({ ...idleInput(), ...patch });
@@ -32,9 +32,9 @@ test('legacy countdown lasts 120 fixed steps; pause freezes all simulation state
   e.paused = false; step(e); assert.equal(e.phase, 'playing'); step(e); assert.equal(e.timeMs, 25);
 });
 
-test('movement uses original per-step speed and air friction', () => {
+test('movement uses twenty percent faster speed with unchanged air friction', () => {
   const e = match(); const f = e.fighters[0];
-  step(e, 1, { right: true }); near(f.x, 504); near(f.vx, 4); step(e); near(f.vx, 0);
+  step(e, 1, { right: true }); near(f.x, 504.8); near(f.vx, 4.8); step(e); near(f.vx, 0);
   Object.assign(f, { y: 30, vx: 4, grounded: false, platformId: null }); step(e); near(f.vx, 2.8); near(f.vy, 0.5);
 });
 
@@ -163,7 +163,7 @@ test('rockets can leave a platform surface but explode if spawned inside terrain
 test('rocket splash still damages other nearby fighters while expiry and world exit create no blast',()=>{
  const e=match({characters:['peach','strawberry']}),[a,b]=e.fighters;a.x=600;b.x=630;
  e.projectiles.push({id:100,kind:'rocket',owner:0,x:610,y:140,vx:10,vy:0,ageMs:0,lifeMs:3000});e.step([]);
- assert.equal(a.damage,0);assert.equal(b.damage,25);assert.equal(b.state,'thrown');
+ assert.equal(a.damage,0);assert.equal(b.damage,18);assert.equal(b.state,'thrown');
  for(const expired of [true,false]){
   const arena=match();arena.projectiles.push({id:100,kind:'rocket',owner:0,x:expired?100:1245,y:-100,vx:20,vy:0,ageMs:expired?3000:0,lifeMs:3000});arena.step([]);
   assert.equal(arena.projectiles.length,0);assert.equal(arena.explosions.length,0);
@@ -186,11 +186,11 @@ test('peach upper special lifts in frames 7-13 and shoots once after frame 14', 
   step(e, 20); assert.equal(e.events.filter(event => event.kind === 'shoot').length, 1);
 });
 
-test('peach rocket explosion spares its launcher; shield still blocks damage but not forced throw', () => {
+test('peach rocket explosion spares its launcher and only nudges a shielding target', () => {
   const e = match(); const [a, b] = e.fighters; a.x = 600; b.x = 630;
   e.projectiles.push({ id: 100, kind: 'rocket', owner: 0, x: 610, y: 140, vx: 10, vy: 0, ageMs: 0, lifeMs: 3000 });
   step(e, 1, {}, { shield: true });
-  assert.equal(a.damage, 0); assert.equal(a.state, 'idle'); assert.equal(b.damage, 0); assert.equal(b.state, 'thrown'); assert.ok(Math.abs(b.vx) > 5); near(b.shield, 94.8);
+  assert.equal(a.damage, 0); assert.equal(a.state, 'idle'); assert.equal(b.damage, 0); assert.equal(b.state, 'shield'); near(b.vx, 1 + 4.5 * .3); near(b.shield, 100 - DEFENSE.drainPer25Ms - shieldCost(18, 4.5));
   assert.equal(e.events.filter(event => event.kind === 'explosion').length, 1); step(e, 5); assert.equal(a.damage, 0); assert.equal(e.projectiles.length, 0);
 });
 
@@ -241,13 +241,12 @@ test('solid sides and underside resolve at contact even at high velocity', () =>
   Object.assign(f, { x: 150, y: 40, vx: 0, vy: 90, grounded: false }); physics.move(f); near(f.y, 100); assert.equal(f.grounded, true);
 });
 
-test('knockdown can use getup attack when its distinct damage-times-ten threshold is exceeded', () => {
+test('knockdown accepts an early tap at the 100ms getup window', () => {
   for (const attack of ['punch','special'] as const) {
     const e = match(); const f = e.fighters[0];
-    // At zero damage, the attack can beat natural recovery on the next eligible tick.
     Object.assign(f, { state: 'thrown', y: 150, vy: 6, stunMs: 1000, damage: 0, grounded: false });
     step(e); assert.equal(f.state, 'down'); step(e); assert.equal(f.state, 'down');
-    step(e, 1, { [attack]: true }); assert.equal(f.action, 'getup');
+    step(e, 1, { [attack]: true }); step(e,2); assert.equal(f.action, 'getup');
     step(e, 15); assert.equal(f.action, 'none'); assert.equal(f.state, 'idle');
   }
 });
@@ -314,13 +313,13 @@ test('default 60Hz runs exactly 180 countdown steps and 60 playing steps per sec
   step(e); assert.equal(e.phase, 'playing'); assert.equal(e.countdownMs, 0); assert.equal(e.timeMs, 0);
   Object.assign(e.fighters[0], { x: 500, y: 152.65, vx: 0, vy: 0, grounded: true, platformId: 'upper', state: 'idle', spawnMs: 0 });
   step(e, 59, { right: true }); near(e.timeMs, 1000 - STEP_MS);
-  step(e, 1, { right: true }); assert.equal(e.timeMs, 1000); near(e.fighters[0].x, 660);
+  step(e, 1, { right: true }); assert.equal(e.timeMs, 1000); near(e.fighters[0].x, 692);
 });
 
 test('25ms and 60Hz preserve one-second movement and shield drain/regeneration', () => {
   for (const stepMs of [LEGACY_STEP_MS, STEP_MS]) {
     const e = match({}, stepMs); const f = e.fighters[0]; const ticks = Math.round(1000 / stepMs);
-    step(e, ticks, { right: true }); near(f.x, 660); near(f.vx, 4);
+    step(e, ticks, { right: true }); near(f.x, 692); near(f.vx, 4.8);
     f.shield = 80; step(e, ticks, { shield: true }); near(f.shield, 72);
     step(e, ticks); near(f.shield, 76);
     f.shield = 0.4; step(e, Math.round(50 / stepMs), { shield: true });
@@ -389,7 +388,7 @@ test('60Hz timers, effects and legacy projectile lifetime handle exact floating 
   }
 });
 
-test('all actions retain 30fps frame windows and real duration at both step rates', () => {
+test('action windows use accelerated basic playback and unchanged skill playback at both rates', () => {
   const actions: [CharacterId, Action, number][] = [
     ['strawberry', 'punch', 7], ['strawberry', 'runPunch', 13], ['strawberry', 'airPunch', 11],
     ['strawberry', 'uppercut', 8], ['strawberry', 'special', 15], ['peach', 'special', 12],
@@ -403,15 +402,16 @@ test('all actions retain 30fps frame windows and real duration at both step rate
     let ticks = 0;
     while (f.action !== 'none' && ticks < 100) {
       const previousMs = f.actionMs; step(e); ticks++;
+      const speed=['punch','runPunch','airPunch','uppercut'].includes(action)?1.25:1;
       if (f.actionMs > 0) {
         near(f.actionMs, previousMs + stepMs);
-        assert.equal(f.actionFrame, Math.min(frames, Math.floor((ticks * stepMs + 1e-7) * 30 / 1000) + 1));
+        assert.equal(f.actionFrame, Math.min(frames, Math.floor((ticks * stepMs * speed + 1e-7) * 30 / 1000) + 1));
       }
     }
     assert.equal(f.action, 'none');
-    const duration = ticks * stepMs, expected = (frames - 1) * 1000 / 30;
+    const duration = ticks * stepMs, expected = (frames - 1) * 1000 / 30 / (['punch','runPunch','airPunch','uppercut'].includes(action)?1.25:1);
     assert.ok(duration + 1e-7 >= expected && duration - expected < stepMs + 1e-7);
-    if (stepMs === STEP_MS) near(duration, expected);
+    if (stepMs === STEP_MS) near(duration, Math.ceil(expected/stepMs-1e-7)*stepMs);
   }
   const e = match({}, STEP_MS); e.fighters[1].x = 530;
   step(e, 3, { punch: true }); assert.equal(e.fighters[1].damage, 0); assert.equal(e.fighters[0].actionFrame, 2);
@@ -424,14 +424,16 @@ test('uppercut requires grounded and stationary state as in original Fighter.Att
 
 test('default 60Hz long match keeps all clocks, fighters and projectiles finite', () => {
   const e = match({ mode: 'solo', stocks: 999 }, STEP_MS);
+  let cutInSteps=0;
   for (let i = 0; i < 12000; i++) {
+    if(e.effects.some(effect=>effect.kind==='superCast'))cutInSteps++;
     step(e, 1, { punch: i % 30 === 0, special: i % 60 === 1, jump: i % 120 === 2, right: i % 240 < 120, left: i % 240 >= 120 });
     assert.ok(Number.isFinite(e.timeMs));
     for (const f of e.fighters) for (const key of ['x', 'y', 'vx', 'vy', 'damage', 'shield', 'actionMs', 'invulnerableMs', 'stunMs', 'hitstopMs', 'spawnMs', 'dropMs', 'aiCooldownMs'] as const) assert.ok(Number.isFinite(f[key]), key);
     for (const p of e.projectiles) for (const key of ['x', 'y', 'vx', 'vy', 'ageMs', 'lifeMs'] as const) assert.ok(Number.isFinite(p[key]), key);
     assert.ok(e.events.length <= 128 && e.effects.length <= 128 && e.projectiles.length < 100);
   }
-  assert.equal(e.timeMs, 200000); assert.equal(e.phase, 'playing');
+  assert.ok(cutInSteps>0);assert.equal(e.timeMs, Math.round((12000-cutInSteps)*STEP_MS)); assert.equal(e.phase, 'playing');
 });
 
 
@@ -456,8 +458,8 @@ test('four human slots move independently and omitted controls are idle', () => 
   assert.equal(e.fighters.length,4);
   e.fighters.forEach((f,i)=>{f.x=400+i*100;});
   e.step([input({left:true}),input({right:true}),input({left:true}),input({left:true})]);
-  near(e.fighters[0].vx,-4); near(e.fighters[1].vx,4);
-  near(e.fighters[2].vx,-3.2); near(e.fighters[3].vx,-5.6);
+  near(e.fighters[0].vx,-4.8); near(e.fighters[1].vx,4.8);
+  near(e.fighters[2].vx,-3.84); near(e.fighters[3].vx,-6.72);
   e.step([]); assert.ok(e.fighters.every(f => f.vx === 0));
   assert.throws(() => match({characters:['peach']}), /2 to 4/);
 });
@@ -477,7 +479,7 @@ test('four-player AI targets living opponents, excludes teammates and self, and 
 
 test('explicit human/CPU config overrides solo defaults and AI difficulty changes response delay', () => {
   const human = match({mode:'solo',ai:[false,false]});
-  step(human,1,{}, {right:true}); near(human.fighters[1].vx,4);
+  step(human,1,{}, {right:true}); near(human.fighters[1].vx,4.8);
   const delays = [1,9].map(level => {
     const e = match({ai:[true,false],aiLevels:[level,5]});
     e.step([]); return e.fighters[0].aiCooldownMs;
@@ -495,7 +497,7 @@ test('teams block friendly melee and projectile hits, then finish together in st
   step(e); assert.equal(e.phase,'finished'); assert.deepEqual(e.winners,[0,1]); assert.equal(e.winningTeam,1);
 });
 
-test('time mode respawns indefinitely, scores simultaneous kills and ranks ties without index advantage', () => {
+test('time mode respawns indefinitely and resolves equal scores through sudden death', () => {
   const e = match({characters:fourCharacters,stocks:1,rule:'time',timeLimitMs:100});
   Object.assign(e.fighters[0],{x:-60,lastAttacker:1});
   Object.assign(e.fighters[1],{x:1160,lastAttacker:0});
@@ -503,7 +505,9 @@ test('time mode respawns indefinitely, scores simultaneous kills and ranks ties 
   assert.equal(e.phase,'playing'); assert.ok(e.fighters.every(f => f.stocks === 1));
   assert.deepEqual(e.fighters.map(f=>f.score),[0,0,0,0]);
   assert.equal(e.fighters[0].kills,1); assert.equal(e.fighters[1].kills,1);
-  step(e,3); assert.equal(e.remainingMs,0); assert.equal(e.phase,'finished'); assert.equal(e.winner,null);
+  step(e,3); assert.equal(e.remainingMs,30000); assert.equal(e.phase,'playing');
+  assert.deepEqual(e.suddenDeath?.participants,[0,1,2,3]);assert.ok(e.fighters.every(f=>f.damage===150&&f.stocks===1));
+  e.remainingMs=e.stepMs;step(e);assert.equal(e.phase,'finished');assert.equal(e.winner,null);
   assert.deepEqual(e.rankings.map(r=>r.rank),[1,1,1,1]);
 });
 
@@ -548,8 +552,8 @@ test('every stage uses its own four spawns and blast bounds', () => {
   }
 });
 
-test('all six fighters use original weight, speed and special timeline lengths', () => {
-  const expected = {strawberry:[.5,.5,15,10],peach:[.4,.5,12,20],trash:[.6,.4,13,20],coffee:[.4,.7,10,10],default:[.5,.5,9,19],aubergine:[.5,.6,10,15]};
+test('all six fighters retain weight and speed with current special timeline lengths', () => {
+  const expected = {strawberry:[.5,.5,15,10],peach:[.4,.5,12,20],trash:[.6,.4,13,20],coffee:[.4,.7,16,10],default:[.5,.5,9,19],aubergine:[.5,.6,10,15]};
   for(const character of Object.keys(expected) as CharacterId[]) {
     const c=CHARACTER[character]; assert.deepEqual([c.weight,c.speed,c.specialFrames,c.upFrames],expected[character]);
     for(const hz of [25,STEP_MS]) for(const action of ['special','upSpecial'] as const) {
@@ -565,7 +569,7 @@ test('all six fighters use original weight, speed and special timeline lengths',
 
 test('coffee, aubergine and trash launch distinct damage/speed/lifetime projectiles once', () => {
   for(const [character,kind,frame,damage,speed,life] of [
-    ['coffee','poop',9,24,9,3000],['aubergine','pencil',9,20,7,2500],['trash','garbage',6,8,8,650],
+    ['coffee','poop',9,12,9,3000],['aubergine','pencil',9,20,7,2500],['trash','garbage',6,8,8,650],
   ] as const) {
     const e=match({characters:[character,'peach']},STEP_MS); e.fighters[0].x=600; e.fighters[1].x=800;
     const ticks=(frame-1)*2;
@@ -597,49 +601,50 @@ for (const stepMs of [LEGACY_STEP_MS,STEP_MS]) {
       Object.assign(e.fighters[1],{x:600+90*facing});
       Object.assign(e.fighters[2],{x:600+90*facing,y:90,grounded:false,platformId:null,hitstopMs:1000});
       Object.assign(e.fighters[3],{x:600+250*facing,hitstopMs:1000});
-      step(e,Math.ceil(650/stepMs),{special:true});
-      assert.deepEqual(e.fighters.map(f=>f.damage),[0,24,24,0]);
+      let launched=false;
+      for(let n=0;n<Math.ceil(650/stepMs);n++){step(e,1,{special:true});if(e.fighters[1].damage>0&&e.fighters[1].vx*facing>0)launched=true;}
+      assert.deepEqual(e.fighters.map(f=>f.damage),[0,12,12,0]);
       assert.equal(e.events.filter(event=>event.kind==='shoot').length,1);
       assert.equal(e.events.filter(event=>event.kind==='hit').length,2);
       assert.equal(e.projectiles.length,0);
-      assert.ok(e.fighters[1].vx*facing>0);
+      assert.ok(launched);
     }
   });
 
-  test('coffee enlarged projectile catches vertical grazes but misses outside its body radius at '+stepMs+'ms',()=>{
-    for(const y of [115,114]){
+  test('coffee projectile catches exact seven pixel grazes but misses outside its body radius at '+stepMs+'ms',()=>{
+    for(const y of [122,121.99]){
       const e=match({characters:['coffee','peach']},stepMs);e.platforms=[];
       Object.assign(e.fighters[1],{x:620,y});
       e.projectiles.push({id:10000,kind:'poop',owner:0,x:590,y:129,vx:30,vy:0,ageMs:0,lifeMs:3000});
       resolveCoffeeProjectiles(e);
-      assert.equal(e.fighters[1].damage,y===115?24:0);
-      assert.equal(e.projectiles.length,y===115?0:1);
+      assert.equal(e.fighters[1].damage,y===122?12:0);
+      assert.equal(e.projectiles.length,y===122?0:1);
     }
   });
 
-  test('coffee wall splash uses a seventy pixel circle with exact horizontal, vertical and diagonal edges at '+stepMs+'ms',()=>{
-    for(const [x,y,inside]of [[684,120,true],[684.01,120,false],[600,30,true],[600,29.99,false],[664,50,false]] as const){
+  test('coffee wall splash uses a forty-two pixel circle with exact edges and blocks the far side at '+stepMs+'ms',()=>{
+    for(const [x,y,inside]of [[544,120,true],[543.99,120,false],[586,58,true],[586,57.99,false],[586,182,true],[586,182.01,false],[558,70,true],[556,70,false],[640,120,false]] as const){
       const e=coffeeWallImpact(stepMs);Object.assign(e.fighters[1],{x,y});
       resolveCoffeeProjectiles(e);
-      assert.equal(e.fighters[1].damage,inside?24:0,'body at '+x+','+y);
+      assert.equal(e.fighters[1].damage,inside?12:0,'body at '+x+','+y);
       assert.equal(e.fighters[0].damage,0);
       assert.equal(e.projectiles.length,0);
       const fx=e.effects.find(effect=>effect.kind==='coffeeBurst');
-      assert.ok(fx);near(fx.x,600);near(fx.y,100);assert.equal(fx.size,70);
+      assert.ok(fx);near(fx.x,600);near(fx.y,100);assert.equal(fx.size,42);
     }
   });
 
   test('coffee splash preserves team immunity, shields, invincibility and knockback strength at '+stepMs+'ms',()=>{
     const e=coffeeWallImpact(stepMs,[1,2,1,3]);
-    Object.assign(e.fighters[1],{x:650});Object.assign(e.fighters[2],{x:650});
-    Object.assign(e.fighters[3],{x:650,state:'shield'});
+    Object.assign(e.fighters[1],{x:560});Object.assign(e.fighters[2],{x:560});
+    Object.assign(e.fighters[3],{x:560,state:'shield'});
     resolveCoffeeProjectiles(e);
-    assert.deepEqual(e.fighters.map(f=>f.damage),[0,24,0,0]);
-    assert.equal(e.fighters[3].state,'shield');near(e.fighters[3].shield,95.2);near(e.fighters[3].vx,0);
-    const power=4.5,expected=power+power*.4-power*.4+.24*Math.log(power)*power+3/4;
-    near(e.fighters[1].vx,Math.cos(Math.PI/4)*expected);
+    assert.deepEqual(e.fighters.map(f=>f.damage),[0,12,0,0]);
+    assert.equal(e.fighters[3].state,'shield');near(e.fighters[3].shield,100-shieldCost(12,3));near(e.fighters[3].vx,1+3*.3);
+    const power=3,expected=power+power*.4-power*.4+.12*Math.log(power)*power+3/4;
+    near(e.fighters[1].vx,-Math.cos(Math.PI/4)*expected);
     for(const patch of [{invulnerableMs:100},{starMs:100},{state:'dodge'},{state:'down'},{state:'spawn'}]){
-      const immune=coffeeWallImpact(stepMs);Object.assign(immune.fighters[1],{x:650,...patch});
+      const immune=coffeeWallImpact(stepMs);Object.assign(immune.fighters[1],{x:560,...patch});
       resolveCoffeeProjectiles(immune);assert.equal(immune.fighters[1].damage,0);
     }
   });
@@ -648,7 +653,7 @@ for (const stepMs of [LEGACY_STEP_MS,STEP_MS]) {
     const e=match({characters:['coffee','peach']},stepMs),b=e.fighters[1];e.platforms=[];
     Object.assign(b,{x:590,y:152.65,vx:-200,grounded:false,platformId:null});
     e.projectiles.push({id:10000,kind:'poop',owner:0,x:590,y:128.65,vx:9,vy:0,ageMs:0,lifeMs:3000});
-    e.step([]);assert.equal(b.damage,24);
+    e.step([]);assert.equal(b.damage,12);
     const expired=coffeeWallImpact(stepMs);expired.projectiles[0].ageMs=3000;
     resolveCoffeeProjectiles(expired);assert.equal(expired.projectiles.length,0);assert.equal(expired.effects.length,0);
   });
@@ -802,13 +807,15 @@ test('item death cleanup frees held slots and zero time limit remains an open ma
 test('all six characters retain finite state in a deterministic four-player match with items', () => {
   for(const characters of [fourCharacters,['default','aubergine','coffee','trash'] as CharacterId[]]) {
     const e=match({mode:'tutorial',characters,ai:[true,true,true,true],aiLevels:[1,7,12,20],itemFrequency:5},STEP_MS);
+    let cutInSteps=0;
     for(let i=0;i<3600;i++) {
+      if(e.effects.some(effect=>effect.kind==='superCast'))cutInSteps++;
       e.step([]);
       for(const f of e.fighters) for(const key of ['x','y','vx','vy','damage','actionMs','starMs','electricMs'] as const) assert.ok(Number.isFinite(f[key]),key);
       for(const item of e.items) for(const key of ['x','y','vx','vy','ageMs'] as const) assert.ok(Number.isFinite(item[key]),key);
       assert.ok(e.events.length<=128&&e.effects.length<=128&&e.projectiles.length<100&&e.items.length<=16);
     }
-    assert.equal(e.timeMs,60000);assert.equal(e.phase,'playing');
+    assert.ok(cutInSteps>0);assert.equal(e.timeMs,Math.round((3600-cutInSteps)*STEP_MS));assert.equal(e.phase,'playing');
   }
 });
 
@@ -823,38 +830,21 @@ test('item spawning samples original SpawnH rectangles in each selected stage', 
   }
 });
 
-test('natural knockdown checks unscaled damage strictly before advancing its timer at both rates', () => {
-  for (const stepMs of [25,STEP_MS]) for (const damage of [0,25,80,250,999]) {
-    const e=match({},stepMs), f=e.fighters[0];
-    Object.assign(f,{state:'thrown',y:150,vy:6,stunMs:5000,damage,grounded:false});
-    step(e); assert.equal(f.state,'down');
-    let elapsed=0;
-    while (elapsed <= damage + 1e-7) {
-      step(e); assert.equal(f.state,'down','damage='+damage+', elapsed='+elapsed);
-      elapsed+=stepMs;
-    }
-    step(e); assert.equal(f.state,'idle'); assert.equal(f.stunMs,0); assert.equal(f.invulnerableMs,0);
-  }
+test('natural knockdown lasts clamp damage-times-ten between 300 and 1400ms', () => {
+ for(const stepMs of [25,STEP_MS])for(const damage of [0,25,80,250,999]){
+  const e=match({},stepMs),f=e.fighters[0];Object.assign(f,{state:'thrown',y:150,vy:6,stunMs:5000,damage,grounded:false});
+  step(e);assert.equal(f.state,'down');const duration=Math.min(1400,Math.max(300,damage*10));
+  const ticks=Math.ceil(duration/stepMs-1e-7);for(let i=1;i<ticks;i++){step(e);assert.equal(f.state,'down');}
+  step(e);assert.equal(f.state,'idle');assert.equal(f.stunMs,0);assert.equal(f.invulnerableMs,0);
+ }
 });
 
-test('getup attack uses a strict damage-times-ten boundary independently of natural recovery', () => {
-  for(const attack of ['punch','special'] as const) for(const elapsed of [800,825]) {
-    const e=match(), f=e.fighters[0];
-    // Isolate Attack's boundary: ordinary DoFighter recovery normally wins first at positive damage.
-    const internals=e as unknown as {memory:{downMs:number}[]};
-    Object.assign(f,{state:'down',damage:80,stunMs:1000});internals.memory[0].downMs=elapsed;
-    step(e,1,{[attack]:true});
-    assert.equal(f.action,elapsed===800?'none':'getup');
-    assert.equal(f.state,elapsed===800?'idle':'attack');
-  }
-});
-
-test('early attack never substitutes the old 150ms getup threshold for damage times ten', () => {
-  const e=match(), f=e.fighters[0];
-  Object.assign(f,{state:'thrown',y:150,vy:6,stunMs:5000,damage:250,grounded:false});
-  step(e); step(e,6); step(e,1,{punch:true});
-  assert.equal(f.state,'down'); assert.equal(f.action,'none');
-  step(e,4); assert.equal(f.state,'down'); step(e); assert.equal(f.state,'idle');
+test('getup attack becomes available at 100ms before natural recovery', () => {
+ for(const stepMs of [25,STEP_MS])for(const attack of ['punch','special'] as const){
+  const e=match({},stepMs),f=e.fighters[0];Object.assign(f,{state:'thrown',y:150,vy:6,stunMs:5000,damage:80,grounded:false});
+  step(e);step(e,Math.round(100/stepMs)-1);assert.equal(f.state,'down');
+  step(e,1,{[attack]:true});assert.equal(f.action,'getup');assert.equal(f.invulnerableMs,180);
+ }
 });
 
 test('held hardware jump automatically double-jumps near the apex at 25ms and 60Hz', () => {

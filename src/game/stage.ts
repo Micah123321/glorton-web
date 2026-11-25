@@ -14,6 +14,7 @@ export interface StageDefinition {
  readonly description:string;
  readonly symbolId:number;
  readonly frameCount:number;
+ readonly gravity?:number;
  readonly bounds:StageBounds;
  readonly cameraBounds:StageBounds;
  readonly spawns:readonly StageSpawn[];

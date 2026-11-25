@@ -26,7 +26,7 @@ for(const rate of [STEP_MS,25]) {
   assert.equal(e.specialFields.length,0);assert.equal(e.projectiles.length,0);
   step(e,230);
   if(character==='coffee'){assert.ok(a.x>535);assert.ok(e.effects.some(f=>f.kind==='coffeeDash'));}
-  else if(character==='aubergine'){assert.equal(e.projectiles.filter(p=>p.downSpecial).length,5);assert.equal(new Set(e.projectiles.map(p=>p.vx)).size,5);}
+  else if(character==='aubergine'){assert.equal(e.projectiles.filter(p=>p.downSpecial).length,5);assert.ok(e.projectiles.every(p=>p.vx===0&&p.vy>0));}
   else assert.equal(e.specialFields[0]?.kind,({strawberry:'thorns',peach:'peachBomb',trash:'vortex',default:'electric'} as Record<string,string>)[character]);
   assert.equal(a.damage,0);
  });
@@ -56,9 +56,9 @@ for(const rate of [STEP_MS,25]) {
   resetTarget(b,560);step(e,400);assert.equal(b.damage,20);
   const late=match('default',rate);cast(late);step(late,500);assert.equal(late.fighters[1].damage,0);resetTarget(late.fighters[1],580);step(late,rate);assert.equal(late.fighters[1].damage,20);
  });
- test('pencil fan mirrors launch and collides with platforms while falling at '+rate,()=>{
+ test('sword rain mirrors summon position and collides with platforms while falling at '+rate,()=>{
   for(const facing of [1,-1] as const){const e=match('aubergine',rate);e.fighters[0].facing=facing;e.fighters[1].x=850;cast(e);step(e,220);
-   assert.equal(e.projectiles.length,5);assert.ok(e.projectiles.every(p=>p.vx*facing>0&&p.vy<0));
+   assert.equal(e.projectiles.length,5);assert.ok(e.projectiles.every(p=>p.vx===0&&p.vy>0&&(p.x-e.fighters[0].x)*facing>=64));
    const p=e.projectiles[0];Object.assign(p,{x:600,y:140,vx:0,vy:30});step(e,rate);assert.ok(!e.projectiles.includes(p));
    step(e,2500);assert.equal(e.projectiles.length,0);assert.equal(e.fighters[0].damage,0);
   }
@@ -79,7 +79,7 @@ test('holding special never auto recasts after cooldown; a new press works',()=>
  step(e,STEP_MS);cast(e);assert.equal(a.action,'downSpecial');
 });
 test('all six skills preserve air jumps and never restore up-special availability',()=>{
- for(const c of characters){const e=match(c),a=e.fighters[0];Object.assign(a,{y:20,grounded:false,platformId:null,jumpCount:2,upSpecialReady:false});cast(e);assert.equal(a.action,'downSpecial');assert.equal(a.upSpecialReady,false);assert.equal(a.jumpCount,2);}
+ for(const c of characters){const e=match(c),a=e.fighters[0];Object.assign(a,{y:20,grounded:false,platformId:null,jumpCount:2,upSpecialReady:false});cast(e);assert.equal(a.action,['strawberry','trash','default'].includes(c)?'none':'downSpecial');assert.equal(a.upSpecialReady,false);assert.equal(a.jumpCount,2);}
 });
 test('windup can be interrupted without releasing a skill or refunding cooldown',()=>{
  const e=match('peach');e.fighters[1].x=530;e.fighters[1].facing=-1;step(e,STEP_MS,{down:true,special:true},{punch:true});step(e,240,{},{});
@@ -99,10 +99,10 @@ test('vortex does not pull shielded or allied fighters and fields cannot hit thr
  for(const protection of ['shield','team']){const e=match('trash'),[a,b]=e.fighters;b.x=580;if(protection==='team'){a.team=b.team=0;e.config.rule='time';e.config.timeLimitMs=0;}cast(e);step(e,500,{},protection==='shield'?{shield:true}:{});assert.equal(b.x,580);}
  const e=match('default');Object.assign(e.fighters[0],{x:850,y:254.05,grounded:true,platformId:'roof'});Object.assign(e.fighters[1],{x:940,y:254.05,grounded:true,platformId:'roof'});cast(e);step(e,900);assert.equal(e.fighters[1].damage,0);
 });
-test('respawn, tutorial reset and match end clean fields and reset cooldown',()=>{
- const e=match('peach');cast(e);step(e,250);assert.equal(e.specialFields.length,1);e.fighters[0].y=e.bounds.bottom+1;step(e,STEP_MS);assert.equal(e.specialFields.length,0);assert.equal(e.fighters[0].downSpecialCooldownMs,0);
+test('respawn preserves cooldown while tutorial reset and match end clean fields',()=>{
+ const e=match('peach');cast(e);step(e,250);assert.equal(e.specialFields.length,1);const cooldown=e.fighters[0].downSpecialCooldownMs;e.fighters[0].y=e.bounds.bottom+1;step(e,STEP_MS);assert.equal(e.specialFields.length,0);assert.ok(Math.abs(e.fighters[0].downSpecialCooldownMs-(cooldown-STEP_MS))<1e-6);
  const t=match('default');t.config.mode='tutorial';cast(t);step(t,250);t.resetTutorial();assert.equal(t.specialFields.length,0);assert.ok(t.fighters.every(f=>f.downSpecialCooldownMs===0));
- const end=match('default');end.config.rule='time';end.config.timeLimitMs=1;end.remainingMs=500;cast(end);step(end,600);assert.equal(end.phase,'finished');assert.equal(end.specialFields.length,0);
+ const end=match('default');end.config.rule='time';end.config.timeLimitMs=1;end.remainingMs=500;end.fighters[0].score=1;cast(end);step(end,600);assert.equal(end.phase,'finished');assert.equal(end.specialFields.length,0);
 });
 test('event-time down modifier survives a quick release and works for all four custom seats',()=>{
  const bindings=structuredClone(DEFAULT_BINDINGS);bindings[0].down='KeyX';const buffer=new InputBuffer(bindings);

@@ -8,7 +8,7 @@ function make(rate=STEP_MS,character:CharacterId='peach'){const e=new ArenaEngin
 const tick=(e:ArenaEngine,p:Partial<ControlInput>={})=>e.step([{...idleInput(),...p},idleInput()]);
 for(const rate of [25,STEP_MS]){
  test('movie clip last frame releases control without extra cooldown at '+rate,()=>{
-  for(const [action,frames]of [['punch',7],['runPunch',13],['special',12],['uppercut',8]] as const){const e=make(rate),f=e.fighters[0];(e as any).start(f,action);let n=0;while(f.action!=='none'&&n<100){tick(e);n++;}const expected=(frames-1)*1000/30;assert.ok(n*rate+1e-7>=expected&&n*rate-expected<rate+1e-7);const x=f.x;tick(e,{right:true});assert.ok(f.x>x);}
+  for(const [action,frames]of [['punch',7],['runPunch',13],['special',12],['uppercut',8]] as const){const e=make(rate),f=e.fighters[0];(e as any).start(f,action);let n=0;while(f.action!=='none'&&n<100){tick(e);n++;}const expected=(frames-1)*1000/30/(action==='special'?1:1.25);assert.ok(n*rate+1e-7>=expected&&n*rate-expected<rate+1e-7);const x=f.x;tick(e,{right:true});assert.ok(f.x>x);}
  });
  test('hitstop freezes movement but authored attack animation keeps advancing at '+rate,()=>{
   const e=make(rate),f=e.fighters[0];Object.assign(f,{grounded:false,platformId:null,y:20,vx:4,vy:2});(e as any).start(f,'airPunch');f.hitstopMs=50;const x=f.x,y=f.y;for(let i=0;i<Math.round(50/rate);i++)tick(e);assert.equal(f.x,x);assert.equal(f.y,y);assert.ok(Math.abs(f.actionMs-50)<1e-7);
@@ -20,9 +20,9 @@ for(const rate of [25,STEP_MS]){
   const e=make(rate);(e as any).start(e.fighters[0],'punch');while(e.timeMs<150)tick(e);tick(e,{jump:true});for(let i=0;i<Math.ceil(110/rate);i++)tick(e);assert.equal(e.events.filter(v=>v.kind==='jump').length,1);
   const old=make(rate);(old as any).start(old.fighters[0],'special');tick(old,{jump:true});for(let i=0;i<Math.ceil(600/rate);i++)tick(old);assert.equal(old.events.filter(v=>v.kind==='jump').length,0);
  });
- test('air attacks can reverse and fast-fall without reversing committed recovery skills at '+rate,()=>{
+ test('air attacks reverse and fast-fall; skills aim without changing committed movement at '+rate,()=>{
   for(const action of ['airPunch','special'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4});(e as any).start(f,action);const x=f.x;tick(e,{left:true});assert.ok(f.x<x);assert.equal(f.facing,-1);assert.equal(f.action,action);tick(e,{down:true});assert.equal(f.vy,8);}
-  for(const action of ['upSpecial','downSpecial','backThrow','dodge'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4,facing:1});(e as any).start(f,action);tick(e,{left:true});assert.equal(f.facing,1,action);}
+  for(const action of ['upSpecial','downSpecial','backThrow','dodge'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4,facing:1});(e as any).start(f,action);tick(e,{left:true});assert.equal(f.facing,action==='upSpecial'||action==='downSpecial'?-1:1,action);}
  });
  test('last-frame special shots still fire exactly once for every fighter at '+rate,()=>{
   for(const character of Object.keys(CHARACTER) as CharacterId[]){const e=make(rate,character);tick(e,{special:true});for(let i=0;i<Math.ceil(900/rate);i++)tick(e,{special:true});assert.equal(e.events.filter(v=>v.kind==='shoot').length,1,character);assert.equal(e.fighters[0].action,'none');}

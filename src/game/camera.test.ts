@@ -23,3 +23,14 @@ for(const rate of [60,120,144])test('camera stays finite and in stage bounds thr
  const f=actors(),c=new ComfortableCamera();for(let i=0;i<rate*3;i++){f[0].x=480+Math.sin(i/rate*3)*300;f[1].y=152-Math.sin(i/rate*5)*180;c.update(f,bounds,1000/rate);assert.ok(Number.isFinite(c.camera.z));assert.ok(c.camera.z<=600/620);assert.ok(c.view.width<=Math.max(bounds.right-bounds.left,(bounds.bottom-bounds.top)*1.5));}
  f[0].x=1e6;f[0].state='eliminated';c.update(f,bounds,16);assert.ok(Number.isFinite(c.camera.x));
 });
+for(const viewport of [{width:600,height:900,minimumWidth:440},{width:600,height:240,minimumWidth:440},{width:600,height:450,minimumWidth:440}])test('responsive camera preserves projection and both fighters at '+viewport.width+'x'+viewport.height,()=>{
+ const f=actors(),camera=new ComfortableCamera();camera.update(f,bounds,16,viewport);assert.ok(Math.abs(camera.view.width/camera.view.height-viewport.width/viewport.height)<1e-9);assert.ok(camera.view.width<=640);for(const actor of f){const x=(actor.x-camera.camera.x)*camera.camera.z+viewport.width/2,y=(actor.y-23-camera.camera.y)*camera.camera.z+viewport.height/2;assert.ok(x>=0&&x<=viewport.width);assert.ok(y>=0&&y<=viewport.height);}
+ for(let i=0;i<120;i++){f[0].x=420+Math.sin(i/20)*180;f[1].x=720;camera.update(f,bounds,16,viewport);assert.ok(Number.isFinite(camera.camera.z));assert.ok(Math.abs(camera.view.width/camera.view.height-viewport.width/viewport.height)<1e-9);}
+});
+test('mobile closer framing increases fighter size without changing the desktop camera',()=>{
+ const f=actors(),desktop=new ComfortableCamera(),mobile=new ComfortableCamera();desktop.update(f,bounds,16);mobile.update(f,bounds,16,{width:600,height:900,minimumWidth:440});assert.ok(mobile.camera.z>desktop.camera.z*1.2);assert.equal(desktop.view.width/desktop.view.height,1.5);
+});
+test('orientation changes reframe immediately at zero delta while paused',()=>{
+ const f=actors(),camera=new ComfortableCamera();camera.update(f,bounds,16,{width:600,height:900,minimumWidth:440});camera.update(f,bounds,0,{width:600,height:240,minimumWidth:440});assert.equal(camera.view.width/camera.view.height,2.5);assert.ok(Number.isFinite(camera.camera.z));for(const actor of f){const y=(actor.y-23-camera.camera.y)*camera.camera.z+120;assert.ok(y>=0&&y<=240);}
+});
+

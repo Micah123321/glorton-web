@@ -9,10 +9,10 @@ function match(character:CharacterId,rate=STEP_MS,seed=1,level=5){
 }
 function run(e:ArenaEngine,ms:number){for(let i=0;i<Math.ceil(ms/e.stepMs);i++)e.step();}
 for(const rate of [STEP_MS,25])for(const c of Object.keys(CHARACTER) as CharacterId[])test(c+' AI prioritizes ready down special and emits it at '+rate,()=>{
- for(const seed of [1,2,42,991]){const e=match(c,rate,seed),f=e.fighters[0];e.step();assert.equal(f.action,'downSpecial',c+' seed '+seed);assert.equal(f.facing,1);assert.equal(f.downSpecialCooldownMs,DOWN_SPECIALS[c].cooldownMs);assert.equal(f.platformId,'upper');run(e,250);assert.ok(e.events.some(v=>v.kind==='shoot'&&v.player===0));}
+ for(const seed of [1,2,42,991]){const e=match(c,rate,seed),f=e.fighters[0];if(c==='aubergine')e.fighters[1].x=f.x+120;e.step();assert.equal(f.action,'downSpecial',c+' seed '+seed);assert.equal(f.facing,1);assert.equal(f.downSpecialCooldownMs,DOWN_SPECIALS[c].cooldownMs);assert.equal(f.platformId,'upper');run(e,250);assert.ok(e.events.some(v=>v.kind==='shoot'&&v.player===0));}
 });
-test('coffee dash and aubergine fan use useful range beyond the old shared cutoff',()=>{
- for(const c of ['coffee','aubergine'] as const)for(const facing of [-1,1] as const){const e=match(c),f=e.fighters[0];f.x=c==='aubergine'?(facing===1?450:760):580;e.fighters[1].x=f.x+(c==='coffee'?145:250)*facing;if(c==='aubergine'){e.platforms=[];const planner=e as unknown as {downSpecialFacing(a:Fighter,b:Fighter):number|null};assert.equal(planner.downSpecialFacing(f,e.fighters[1]),facing);}else{e.step();assert.equal(f.action,'downSpecial',c+' '+facing);assert.equal(f.facing,facing);}}
+test('coffee dash and aubergine rain use their actual forward target ranges',()=>{
+ for(const c of ['coffee','aubergine'] as const)for(const facing of [-1,1] as const){const e=match(c),f=e.fighters[0];f.x=c==='aubergine'?(facing===1?450:760):580;e.fighters[1].x=f.x+(c==='coffee'?145:120)*facing;if(c==='aubergine'){e.platforms=[];const planner=e as unknown as {downSpecialFacing(a:Fighter,b:Fighter):number|null};assert.equal(planner.downSpecialFacing(f,e.fighters[1]),facing);}else{e.step();assert.equal(f.action,'downSpecial',c+' '+facing);assert.equal(f.facing,facing);}}
 });
 test('busy attack, stun and hitstop never spend AI attack decisions or consume a ready skill',()=>{
  for(const kind of ['action','stun','hitstop','grabbed']){const e=match('peach'),f=e.fighters[0];
@@ -25,7 +25,7 @@ test('busy attack, stun and hitstop never spend AI attack decisions or consume a
  }
 });
 test('skill starts on the first free decision even after the previous ordinary special held its input edge',()=>{
- const e=match('peach'),f=e.fighters[0];f.downSpecialCooldownMs=100;e.fighters[1].x=800;e.step();assert.equal(f.action,'special');
+ const e=match('peach'),f=e.fighters[0];f.downSpecialCooldownMs=100;f.superSpecialCooldownMs=10000;e.fighters[1].x=800;e.config.ai![0]=false;e.step([{...idleInput(),special:true}]);e.config.ai![0]=true;assert.equal(f.action,'special');
  run(e,500);Object.assign(e.fighters[1],{x:f.x+75,y:152.65,grounded:true,platformId:'upper',state:'idle',invulnerableMs:0,stunMs:0,hitstopMs:0});
  for(let i=0;i<Math.ceil(1200/e.stepMs);i++){Object.assign(e.fighters[1],{x:f.x+75,y:f.y,vx:0,vy:0,state:'idle',action:'none',grounded:true,platformId:f.platformId,invulnerableMs:0,stunMs:0,hitstopMs:0});e.step();if(String(f.action)==='downSpecial')return;}assert.fail('ready skill was not used after the locked action');
 });
@@ -71,10 +71,10 @@ test('same inputs and seed preserve deterministic AI decision traces',()=>{
 });
 
 test('ready short-range skills approach a same-platform target instead of stalling on ordinary shots',()=>{
- for(const c of ['strawberry','peach','trash','coffee','default'] as const){const e=match(c),a=e.fighters[0];a.x=480;e.fighters[1].x=700;let used=false;for(let i=0;i<Math.ceil(2500/e.stepMs);i++){e.step();if(a.action==='downSpecial'){used=true;break;}}assert.equal(used,true,c);}
+ for(const c of ['strawberry','peach','trash','coffee','default'] as const){const e=match(c),a=e.fighters[0];a.superSpecialCooldownMs=10000;a.x=480;e.fighters[1].x=700;let used=false;for(let i=0;i<Math.ceil(2500/e.stepMs);i++){e.step();if(a.action==='downSpecial'){used=true;break;}}assert.equal(used,true,c);}
 });
 
 test('the first decision after an ordinary special ends has a fresh special edge',()=>{
- const e=match('peach'),f=e.fighters[0];f.downSpecialCooldownMs=100;e.fighters[1].x=800;e.step();assert.equal(f.action,'special');
+ const e=match('peach'),f=e.fighters[0];f.downSpecialCooldownMs=100;f.superSpecialCooldownMs=10000;e.fighters[1].x=800;e.config.ai![0]=false;e.step([{...idleInput(),special:true}]);e.config.ai![0]=true;assert.equal(f.action,'special');
  Object.assign(f,{actionMs:400-e.stepMs,aiCooldownMs:0,downSpecialCooldownMs:0,fired:true});Object.assign(e.fighters[1],{x:f.x+75,vx:0,invulnerableMs:0});e.step();assert.equal(f.action,'none');e.step();assert.equal(f.action,'downSpecial');
 });

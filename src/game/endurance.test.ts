@@ -33,7 +33,7 @@ for (const stepMs of [25, STEP_MS]) {
       assert.deepEqual(engine.fighters.map(f => f.stocks), [3, ...Array<number>(opponents).fill(1)]);
       assert.equal(engine.config.rule, 'stock');
       engine.step([{ ...idleInput(), right: true }]);
-      assert.ok(Math.abs(engine.fighters[0].x - (500 + 4 * stepMs / 25)) < 1e-8);
+      assert.ok(Math.abs(engine.fighters[0].x - (500 + 4.8 * stepMs / 25)) < 1e-8);
       engine.step([{ ...idleInput(), jump: true }]);
       assert.equal(engine.fighters[0].jumpCount, 1);
       assert.ok(engine.fighters[0].vy < 0);

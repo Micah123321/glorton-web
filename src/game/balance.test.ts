@@ -12,8 +12,8 @@ function cast(e:ArenaEngine,action:Action,ms=2000){let peak=0,combo=0;for(let i=
 for(const stepMs of [25,STEP_MS]){
  for(const facing of [-1,1] as const){
   test('volley keeps a close-range advantage without combo multiplication '+stepMs+' '+facing,()=>{
-   for(const [character,action,cap]of [['trash','upSpecial',18],['aubergine','downSpecial',32]] as const){
-    const e=arena(character,stepMs);e.fighters[0].facing=facing;e.fighters[1].x=500+10*facing;
+   for(const [character,action,cap]of [['trash','upSpecial',18],['aubergine','downSpecial',20]] as const){
+    const e=arena(character,stepMs);e.fighters[0].facing=facing;e.fighters[1].x=500+(character==='aubergine'?120:10)*facing;
     const result=cast(e,action);assert.equal(result.peak,cap,character);assert.equal(result.combo,3);
     assert.equal(e.fighters[0].damage,0);assert.ok(e.projectiles.every(p=>p.ageMs<=p.lifeMs+stepMs));
    }
@@ -62,8 +62,8 @@ for(const stepMs of [25,STEP_MS]){
   const peach=rise('peach');assert.ok(peach>95&&peach<125,String(peach));assert.ok(peach<rise('strawberry'));assert.ok(peach<rise('aubergine'));
  });
 }
-test('role identity retains movement, weight and existing coffee damage',()=>{
+test('role identity retains movement and weight with twelve damage coffee shots',()=>{
  assert.deepEqual(Object.values(CHARACTER).map(c=>[c.weight,c.speed]),[[.5,.5],[.4,.5],[.6,.4],[.4,.7],[.5,.5],[.5,.6]]);
  assert.equal(PROJECTILE_RULES.energy.speed,6.5);assert.equal(PROJECTILE_RULES.energy.damage,7);
- assert.equal(PROJECTILE_RULES.poop.damage,24);assert.equal(PROJECTILE_RULES.pencil.damage,20);
+ assert.equal(PROJECTILE_RULES.poop.damage,12);assert.equal(PROJECTILE_RULES.pencil.damage,20);
 });

@@ -4,7 +4,7 @@ import {ArenaEngine} from './engine';
 import {STEP_MS,idleInput,type Mode} from './model';
 function fixture(mode:Mode,count:number,stepMs:number){
  const e=new ArenaEngine({mode,characters:['peach','peach','peach','peach'].slice(0,count) as 'peach'[],stocks:3,seed:9,teams:[0,1,1,1].slice(0,count),ai:[false,true,true,true].slice(0,count)},stepMs);e.phase='playing';
- e.fighters.forEach((f,i)=>Object.assign(f,{x:i===0?1000:500+i*20,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',spawnMs:0,invulnerableMs:0,downSpecialCooldownMs:10000}));return e;
+ e.fighters.forEach((f,i)=>Object.assign(f,{x:i===0?1000:500+i*20,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',spawnMs:0,invulnerableMs:0,downSpecialCooldownMs:10000,superSpecialCooldownMs:10000}));return e;
 }
 for(const mode of ['endurance','solo'] as const)for(const count of [3,4])for(const stepMs of [25,STEP_MS]){
  test(mode+' '+count+' fighters discard allied cached locks and recover orphaned grab states at '+stepMs,()=>{

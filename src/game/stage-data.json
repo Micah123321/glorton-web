@@ -539,20 +539,20 @@
       },
       "spawns": [
         {
-          "x": -159.85,
-          "y": 148.6
+          "x": 400,
+          "y": 179.25
         },
         {
-          "x": -103.2,
-          "y": 96.75
+          "x": 730,
+          "y": 187.55
         },
         {
-          "x": -216.5,
-          "y": 148.6
+          "x": 220,
+          "y": 179.55
         },
         {
-          "x": -46.55,
-          "y": 96.75
+          "x": 865,
+          "y": 153.55
         }
       ],
       "platforms": [
@@ -1327,7 +1327,8 @@
     },
     "space": {
       "name": "Space",
-      "description": "Scattered islands at several heights with a left-side ledge.",
+      "description": "Low-gravity islands with extended aerial recovery routes.",
+      "gravity": 0.35,
       "symbolId": 871,
       "frameCount": 1,
       "cameraBounds": {
