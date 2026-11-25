@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
-    "test": "tsx --test src/game/*.test.ts src/*.test.ts worker/*.test.ts",
+    "test": "tsx --test src/game/*.test.ts src/*.test.ts worker/*.test.ts scripts/*.test.mjs",
     "test:browser": "playwright test",
     "dev:web": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "dev:worker": "node scripts/local-worker.mjs",
