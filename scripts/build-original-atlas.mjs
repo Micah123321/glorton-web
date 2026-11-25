@@ -4,13 +4,18 @@ import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const sharp=require('../../glorton-research/tools/assets/node_modules/sharp');
-const root='../glorton-research/exported',out='public/original',SIZE=2048;
+import {optimizeOriginalAtlas,preserveBaseline,commonSymbols,projectiles} from './optimize-original-atlas.mjs';
+import {buildItemVisuals} from './build-item-visuals.mjs';
+import {buildPeachRocketFrames} from './build-peach-rocket-frames.mjs';
+const root='../glorton-research/exported',out=process.argv[2]??'public/original',SIZE=2048;
+preserveBaseline(out);
 fs.mkdirSync(out,{recursive:true});
-const previous=fs.existsSync(out+'/atlas.json')?JSON.parse(fs.readFileSync(out+'/atlas.json')):null;
 const inventory=JSON.parse(fs.readFileSync('../glorton-research/assets-inventory.json'));
 const manifest={sprites:{},characters:{},exports:inventory.exports};
 const names={strawberry:'SBLPlayer',peach:'PeachPlayer',trash:'TrashPlayer',coffee:'CoffeePlayer',default:'DefaultPlayer',aubergine:'AuberginePlayer'};
 for(const [name,source]of Object.entries(names))manifest.characters[name]={pose:inventory.exports[source+'_Pose'],actions:Object.fromEntries(inventory.selected[source].children.map(p=>[p.name,{id:p.id,matrix:p.matrix,frames:p.frames}]))};
+const fighterIds=new Set(Object.values(manifest.characters).flatMap(c=>Object.values(c.actions).map(clip=>clip.id)));
+const wanted=new Set([...fighterIds,...['Star',...commonSymbols,...Object.values(projectiles).flat()].map(name=>manifest.exports[name]).filter(Boolean)]);
 const written=new Set();
 for(const skin of ['red','blue','green','orange']){
  let x=0,y=0,row=0,page=0,layers=[];
@@ -23,7 +28,8 @@ for(const skin of ['red','blue','green','orange']){
  }
  const dir=path.join(root,skin,'svg');
  for(const folder of fs.readdirSync(dir)){
-  const id=Number(folder.match(/DefineSprite_(\d+)/)?.[1]);if(!id)continue;
+  const id=Number(folder.match(/DefineSprite_(\d+)/)?.[1]);if(!id||!wanted.has(id))continue;
+  if(skin!=='red'&&!fighterIds.has(id)&&![manifest.exports.Shield,manifest.exports.Spawn1].includes(id))continue;
   const frames=manifest.sprites[skin+':'+id]=[];
   const files=fs.readdirSync(path.join(dir,folder)).filter(n=>n.endsWith('.svg')).sort((a,b)=>parseInt(a)-parseInt(b));
   for(const file of files){
@@ -50,9 +56,7 @@ for(const skin of ['red','blue','green','orange']){
  await flush();console.log('Packed',skin,page,'trimmed atlases');
 }
 fs.writeFileSync(out+'/atlas.json',JSON.stringify(manifest));
-// Remove only superseded pages recorded by our previous generated manifest.
-if(previous)for(const file of new Set(Object.values(previous.sprites).flatMap(fs=>fs.map(f=>f.file)))){
- const target=path.resolve(out,file);
- if(!written.has(file)&&path.dirname(target)===path.resolve(out)&&fs.existsSync(target))fs.unlinkSync(target);
-}
+await buildItemVisuals({out,optimize:false});
+await buildPeachRocketFrames({out,optimize:false});
+await optimizeOriginalAtlas({out});
 console.log('Sprite variants',Object.keys(manifest.sprites).length);
