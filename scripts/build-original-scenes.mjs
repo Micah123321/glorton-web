@@ -25,7 +25,15 @@ for(const folder of fs.readdirSync(path.join(root,'exported/scenes/sprites'))){
 }
 const b52=[];
 // Derive child definitions from the shipped frame, not from a flattened bitmap.
-const b52Svg=fs.readFileSync(source.get(833)[0],'utf8');
+const b52Sources=source.get(833);
+if(!b52Sources||b52Sources.length!==18)throw Error('Expected all 18 authored B52 SVG frames');
+// A fresh checkout has WebP layers, so reconstruct the comparison PNGs from
+// each independent authored SVG instead of relying on an old local backup.
+for(let i=0;i<b52Sources.length;i++){
+ const file=path.join(baseline,'833-'+i+'.png');
+ if(!fs.existsSync(file))await sharp(fs.readFileSync(b52Sources[i])).resize(4096,302).png().toFile(file);
+}
+const b52Svg=fs.readFileSync(b52Sources[0],'utf8');
 const b52Defs=b52Svg.match(/<defs>([\s\S]*?)<\/defs>/)[1];
 const b52Uses=[...b52Svg.matchAll(/<use [^>]+\/>/g)].map(m=>m[0]);
 const b52Tracks=[1,2,3].map(depth=>inv.sprites[833].placements.filter(p=>p.depth===depth));
@@ -110,7 +118,7 @@ if(process.argv.includes('--verify-browser')){
  const native=await sharp(Buffer.from(b52Svg)).metadata(),cover=Math.max(4096/native.width,302/native.height);
  const projection={scale:cover,cropX:Math.floor((Math.round(native.width*cover)-4096)/2),cropY:Math.floor((Math.round(native.height*cover)-302)/2),native:[native.width,native.height],target:[4096,302]};
  report.b52.baselineProjection=projection;
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.ARENA_BROWSER});
  try{
   const page=await browser.newPage({viewport:{width:1260,height:460},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
