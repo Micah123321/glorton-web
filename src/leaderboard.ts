@@ -2,6 +2,7 @@ import type {CharacterId} from './game/model';
 import type {BoardRules, ScoreEntry} from './leaderboard-rules';
 export type {BoardRules, ScoreEntry} from './leaderboard-rules';
 
+export class LeaderboardApiError extends Error {constructor(message:string,public status:number){super(message);}}
 let browserId:string|undefined;
 function playerBrowserId(){
  if(browserId)return browserId;
@@ -14,7 +15,7 @@ async function api<T>(path:string,body?:unknown):Promise<T>{
   const response=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-Player-ID':playerBrowserId(),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,cache:'no-store'});
   const result=await response.json() as {error?:string;entry?:ScoreEntry};
   if(response.status===409&&path==='/api/endurance/finish'&&result.entry)return result as T;
-  if(!response.ok)throw new Error(result.error??'排行榜暂时未连接，请稍后重试。');
+  if(!response.ok)throw new LeaderboardApiError(result.error??'排行榜暂时未连接，请稍后重试。',response.status);
   return result as T;
  }catch(error){
   if(error instanceof Error&&error.name==='AbortError')throw new Error('排行榜连接超时，请重试。');
@@ -27,3 +28,4 @@ export function savePlayerName(name:string){return api<{name:string}>('/api/play
 export function finishRun(runToken:string,name:string,kills:number,durationMs:number){return api<{entry:ScoreEntry}>('/api/endurance/finish',{runToken,name,kills,durationMs});}
 export function loadLeaderboard(rules:BoardRules){return api<{entries:ScoreEntry[]}>('/api/leaderboard?'+new URLSearchParams({opponents:String(rules.opponents),stage:rules.stage,stocks:String(rules.stocks),itemFrequency:String(rules.itemFrequency),starItems:String(rules.starItems)}));}
 export function escapeHtml(value:string){return value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));}
+export function loadGlobalLeaderboard(){return api<import('./leaderboard-rules').GlobalLeaderboard>('/api/leaderboard');}

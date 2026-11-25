@@ -1,9 +1,12 @@
+import {handleRooms, type RoomNamespace} from './rooms';
+import {frozenScore, globalLeaderboard, type FrozenRun} from './global-board';
+export {GameRoom} from './rooms';
 import {BOARD_VERSION, CHARACTERS, boardKey, validRules, type BoardRules, type ScoreEntry} from '../src/leaderboard-rules';
 
 interface Statement {bind(...values:unknown[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<unknown>}
 export interface Database {prepare(sql:string):Statement}
-export interface Env {DB:Database;ASSETS?:{fetch(request:Request):Promise<Response>}}
-interface RunRow {id:string;character:ScoreEntry['character'];started_at:number;completed_at:number|null;name:string|null;kills:number|null;duration_ms:number|null;player_id:string;board_key:string}
+export interface Env {DB:Database;ROOMS?:RoomNamespace;ASSETS?:{fetch(request:Request):Promise<Response>}}
+interface RunRow extends FrozenRun {id:string;character:ScoreEntry['character'];started_at:number;completed_at:number|null;name:string|null;kills:number|null;duration_ms:number|null;player_id:string;board_key:string}
 class ApiError extends Error {constructor(public status:number,message:string){super(message);}}
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),v=>v.toString(16).padStart(2,'0')).join('');
@@ -21,7 +24,7 @@ function queryRules(url:URL):BoardRules{
  const r={opponents:integer('opponents'),stage:p.get('stage'),stocks:integer('stocks'),itemFrequency:integer('itemFrequency'),starItems:p.get('starItems')==='true'?true:p.get('starItems')==='false'?false:null};
  if(!validRules(r))throw new ApiError(400,'排行榜条件有误。');return r;
 }
-const getRun=(db:Database,tokenHash:string)=>db.prepare('SELECT id,character,started_at,completed_at,name,kills,duration_ms,player_id,board_key FROM endurance_runs WHERE token_hash = ?').bind(tokenHash).first<RunRow>();
+const getRun=(db:Database,tokenHash:string)=>db.prepare('SELECT id,character,started_at,completed_at,name,kills,duration_ms,player_id,board_key,rules_version,opponents,stage,stocks,item_frequency,star_items FROM endurance_runs WHERE token_hash = ?').bind(tokenHash).first<RunRow>();
 function playerName(value:unknown){
  if(typeof value!=='string')throw new ApiError(400,'请输入名称。');
  const name=value.normalize('NFC').trim();if(!name||[...name].length>16||/[\p{Cc}\p{Cf}]/u.test(name))throw new ApiError(400,'名称请使用 1 至 16 个可见字符。');return name;
@@ -43,10 +46,15 @@ async function recordBest(db:Database,run:RunRow){
 export async function handleApi(request:Request,env:Env):Promise<Response>{
  try{
   const url=new URL(request.url),path=url.pathname,now=Date.now();
+  if(path==='/api/rooms'||path.startsWith('/api/rooms/'))return handleRooms(request,env);
   if(!['/api/leaderboard','/api/endurance/start','/api/endurance/finish','/api/player'].includes(path))return json({error:'接口不存在。'},404);
   const expected=path==='/api/leaderboard'?'GET':'POST';if(request.method!==expected)return json({error:'请求方式有误。'},405);
   if(expected==='POST'){const origin=request.headers.get('Origin');if((origin&&origin!==url.origin)||request.headers.get('Sec-Fetch-Site')==='cross-site')throw new ApiError(403,'请在游戏页面提交成绩。');}
   if(path==='/api/leaderboard'){
+   if(url.searchParams.size===0){
+    const playerId=request.headers.has('X-Player-ID')?await playerIdentity(request):null;
+    return json(await globalLeaderboard(env.DB,playerId));
+   }
    const r=queryRules(url);
    const {results}=await env.DB.prepare('SELECT r.id,p.name,r.character,s.kills,s.duration_ms,s.created_at AS completed_at FROM endurance_scores s JOIN endurance_players p ON p.id=s.player_id JOIN endurance_runs r ON r.id=s.run_id WHERE s.board_key=? ORDER BY s.kills DESC,s.duration_ms ASC,s.created_at ASC,s.run_id ASC LIMIT 20').bind(boardKey(r)).all<RunRow>();
    return json({entries:results.map(entry),rulesVersion:BOARD_VERSION,verified:false});
@@ -71,14 +79,14 @@ export async function handleApi(request:Request,env:Env):Promise<Response>{
   const tokenHash=await hash(runToken),run=await getRun(env.DB,tokenHash);
   if(!run)throw new ApiError(404,'挑战记录已失效，请开始新一局。');
   if(run.player_id!==playerId)throw new ApiError(403,'浏览器或网络已变更，请在原环境提交或开始新挑战。');
-  if(run.completed_at!==null){const savedEntry=await recordBest(env.DB,run);if(run.name!==name||run.kills!==kills||run.duration_ms!==durationMs)return json({error:'本局成绩已提交。',entry:savedEntry},409);return json({entry:savedEntry});}
+  if(run.completed_at!==null){const savedEntry=await recordBest(env.DB,run),score=frozenScore(run);if(run.name!==name||run.kills!==kills||run.duration_ms!==durationMs)return json({error:'本局成绩已提交。',entry:savedEntry,...score},409);return json({entry:savedEntry,...score});}
   if(now-run.started_at>86400000||durationMs>now-run.started_at+5000)throw new ApiError(400,'挑战时长校验失败，请开始新一局。');
   // One conditional write makes retries and simultaneous submissions immutable.
   await env.DB.prepare('UPDATE endurance_runs SET name=?,kills=?,duration_ms=?,completed_at=? WHERE token_hash=? AND completed_at IS NULL').bind(name,kills,durationMs,now,tokenHash).run();
   const saved=(await getRun(env.DB,tokenHash))!;
-  const savedEntry=await recordBest(env.DB,saved);
-  if(saved.name!==name||saved.kills!==kills||saved.duration_ms!==durationMs)return json({error:'本局成绩已提交。',entry:savedEntry},409);
-  return json({entry:savedEntry});
+  const savedEntry=await recordBest(env.DB,saved),score=frozenScore(saved);
+  if(saved.name!==name||saved.kills!==kills||saved.duration_ms!==durationMs)return json({error:'本局成绩已提交。',entry:savedEntry,...score},409);
+  return json({entry:savedEntry,...score});
  }catch(error){
   if(error instanceof ApiError)return json({error:error.message},error.status);
   console.error('Leaderboard request failed',error instanceof Error?error.message:'unknown');
