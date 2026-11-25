@@ -104,3 +104,10 @@ test('a rising platform catches feet crossing between frames and clears old reco
  const internal=e as unknown as {move:(fighter:typeof f)=>void;memory:{recoveryPlatformId?:string}[]};internal.memory[1].recoveryPlatformId='fixed2';internal.move(f);
  assert.equal(f.platformId,'rising');assert.equal(f.y,100);assert.equal(internal.memory[1].recoveryPlatformId,undefined);
 });
+test('low gravity permits a double-jump route over the normal-gravity climb limit',()=>{
+ const e=match('space');e.platforms=[{id:'low',x:0,y:200,width:300,height:20,oneWay:true,dx:0,dy:0},{id:'high',x:100,y:0,width:300,height:20,oneWay:true,dx:0,dy:0}];
+ Object.assign(e.fighters[1],{x:100,y:200,platformId:'low'});Object.assign(e.fighters[0],{x:200,y:0,platformId:'high'});
+ const lowGravity={...getStage('space'),bounds:{left:-500,right:1000,top:-1000,bottom:1000},hazards:[]};
+ const leg=planPlatformRoute(e.fighters[1],e.fighters[0],e.platforms,lowGravity);assert.equal(leg?.kind,'doubleJump');assert.equal(leg?.to,'high');
+ assert.equal(planPlatformRoute(e.fighters[1],e.fighters[0],e.platforms,{...lowGravity,gravity:.5}),null);
+});

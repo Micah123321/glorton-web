@@ -1,3 +1,4 @@
+import {readySupers,finishCutscene,castReadySuper} from './test-fixtures';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ArenaEngine } from './engine';
@@ -7,7 +8,7 @@ import { STEP_MS, idleInput, type CharacterId, type ControlInput, type Fighter, 
 // Synthetic geometry only; the parent runner owns the isolated process/filesystem.
 function arena(character:CharacterId,rate=STEP_MS,others:CharacterId[]=['peach']) {
  const e=new ArenaEngine({mode:'versus',characters:[character,...others],stocks:5,seed:31,itemFrequency:0,rule:'time',timeLimitMs:0},rate);
- e.phase='playing';
+ e.phase='playing';readySupers(e);
  e.platforms=[{id:'floor',x:0,y:200,width:1100,height:10,oneWay:true,dx:0,dy:0}];
  (e as unknown as {updatePlatforms:()=>void}).updatePlatforms=()=>{};
  e.fighters.forEach((f,i)=>place(f,500+i*200));
@@ -21,7 +22,7 @@ function run(e:ArenaEngine,ms:number,a:Partial<ControlInput>={},b:Partial<Contro
  for(let i=0;i<Math.ceil(ms/e.stepMs-1e-8);i++)tick(e,a,b);
 }
 function cast(e:ArenaEngine,facing:1|-1=1,b:Partial<ControlInput>={}) {
- tick(e,{downModifier:true,special:true,left:facing===-1,right:facing===1},b);
+ castReadySuper(e,facing,b);
 }
 function wall(x:number):Platform {return {id:'wall',x,y:0,width:8,height:200,oneWay:false,dx:0,dy:0};}
 const characters=Object.keys(SUPER_SPECIALS) as CharacterId[];
@@ -31,10 +32,10 @@ for(const rate of [25,STEP_MS])for(const facing of [-1,1] as const){
   const e=arena(character,rate),[a,b]=e.fighters;
   place(b,a.x+facing*(character==='coffee'?100:80));
   cast(e,facing);
-  assert.equal(a.superSpecialCooldownMs,SUPER_SPECIALS[character].cooldownMs);
+  assert.equal(a.superSpecialCooldownMs,SUPER_SPECIALS[character].cooldownMs-rate);
   assert.equal(a.downSpecialCooldownMs,0);
   run(e,character==='trash'?1150:character==='coffee'?700:250);
-  assert.equal(b.damage,character==='aubergine'?62:SUPER_SPECIALS[character].damage);
+  assert.equal(b.damage,Math.floor(SUPER_SPECIALS[character].damage+(character==='aubergine'?SUPER_SPECIALS.aubergine.followupDamage!:0)));
   assert.equal(a.damage,0);
   assert.equal(b.combo,3);
  });
@@ -50,7 +51,7 @@ for(const rate of [25,STEP_MS])for(const facing of [-1,1] as const){
    for(const [id,x,y] of [[1,500+200*facing,0],[2,500,-100],[3,500-100*facing,180]])Object.assign(e.fighters[id],{x,y,vx:0,vy:0,hitstopMs:0,stunMs:0,state:'idle',action:'none'});
    tick(e);
   }
-  assert.equal(e.fighters[1].damage,30);assert.equal(e.fighters[2].damage,30);assert.equal(e.fighters[3].damage,0);
+  assert.equal(e.fighters[1].damage,34);assert.equal(e.fighters[2].damage,34);assert.equal(e.fighters[3].damage,0);
   assert.equal(e.fighters[0].action,'none');
  });
  test('dash reaches 420 and stops at walls without crossing '+facing+' '+rate,()=>{
@@ -62,16 +63,16 @@ for(const rate of [25,STEP_MS])for(const facing of [-1,1] as const){
  });
  test('electric swept contact bursts once per opponent '+facing+' '+rate,()=>{
   const e=arena('default',rate,['peach','peach']);place(e.fighters[1],500+45*facing);place(e.fighters[2],500+100*facing);
-  cast(e,facing);assert.equal(e.fighters[1].damage,30);assert.equal(e.fighters[2].damage,30);
+  cast(e,facing);assert.equal(e.fighters[1].damage,34);assert.equal(e.fighters[2].damage,34);
   assert.equal(e.fighters[1].electricMs,300);assert.equal(e.fighters[2].electricMs,300);
   place(e.fighters[1],500+45*facing);place(e.fighters[2],500+100*facing);run(e,200);
-  assert.equal(e.fighters[1].damage,30);assert.equal(e.fighters[2].damage,30);
+  assert.equal(e.fighters[1].damage,34);assert.equal(e.fighters[2].damage,34);
  });
- test('five swords retain the initial combo multiplier '+facing+' '+rate,()=>{
+ test('two colliding horizontal swords retain the initial combo multiplier '+facing+' '+rate,()=>{
   const e=arena('aubergine',rate);place(e.fighters[1],500+60*facing);e.fighters[1].combo=4;e.fighters[1].grounded=false;e.fighters[1].y=200;
   // Keep the target airborne so landing does not reset the pre-existing combo.
   e.platforms=[];cast(e,facing);run(e,100);
-  assert.equal(e.fighters[1].damage,124);assert.equal(e.fighters[1].combo,5);
+  assert.equal(e.fighters[1].damage,115);assert.equal(e.fighters[1].combo,5);
  });
  test('coffee rises, launches diagonally and lands on one-way ground '+facing+' '+rate,()=>{
   const e=arena('coffee',rate);place(e.fighters[1],500-300*facing);cast(e,facing);run(e,250-rate);
@@ -86,8 +87,8 @@ for(const rate of [25,STEP_MS]){
   const e=arena('trash',rate),[a,b]=e.fighters;place(b,580);cast(e);
   assert.ok(Math.abs((a.voidMs??0)-(1000-rate))<1e-6);
   run(e,1000-2*rate);assert.ok((a.voidMs??0)>0);assert.equal(b.damage,0);assert.equal(a.x,500);assert.equal(a.y,200);
-  tick(e);assert.equal(a.voidMs,0);assert.equal(b.damage,30);
-  place(b,580);run(e,400);assert.equal(b.damage,30);
+  tick(e);assert.equal(a.voidMs,0);assert.equal(b.damage,34);
+  place(b,580);run(e,400);assert.equal(b.damage,34);
  });
  test('void resists grabs, forced explosion and offstage movement '+rate,()=>{
   const e=arena('trash',rate),[a,b]=e.fighters;place(b,515);b.facing=1;cast(e,1,{punch:true});
@@ -110,7 +111,7 @@ for(const rate of [25,STEP_MS]){
  });
  test('rocket flies without gravity and uses swept body contact '+rate,()=>{
   const e=arena('peach',rate);place(e.fighters[1],300);cast(e);const rocket=e.superAttacks[0],y=rocket.y;run(e,100);assert.equal(rocket.y,y);assert.equal(rocket.vy,0);
-  place(e.fighters[1],rocket.x+50);rocket.vx=300;tick(e);assert.equal(e.fighters[1].damage,35);assert.equal(rocket.radius,115);assert.equal(rocket.exploded,true);
+  place(e.fighters[1],rocket.x+50);rocket.vx=300;tick(e);assert.equal(e.fighters[1].damage,40);assert.equal(rocket.radius,115);assert.equal(rocket.exploded,true);
  });
 }
 
@@ -120,11 +121,11 @@ for(const character of characters)for(const protection of ['team','shield','invu
  if(protection==='invulnerability')b.invulnerableMs=4000;
  if(protection==='star')b.starMs=4000;
  if(protection==='dodge'){b.state='dodge';b.action='dodge';b.actionMs=-3000;}
- const input=protection==='shield'?{shield:true}:{};cast(e,1,input);run(e,1400,{},input);assert.equal(b.damage,0);assert.equal(a.damage,0);
+ const input=protection==='shield'?{shield:true}:{};cast(e,1,input);run(e,1400,{},input);if(character==='aubergine'&&protection==='shield'){assert.ok(b.damage>0);assert.ok(e.events.some(v=>v.kind==='shield'));assert.ok(b.stunMs>0);}else assert.equal(b.damage,0);assert.equal(a.damage,0);
 });
 
 test('cooldown rejects without down special/drop, freezes on pause and ticks in hitstop',()=>{
- const e=arena('peach'),a=e.fighters[0];a.superSpecialCooldownMs=500;cast(e);assert.equal(a.action,'none');assert.equal(a.dropMs,0);assert.equal(a.downSpecialCooldownMs,0);assert.equal(a.y,200);
+ const e=arena('peach'),a=e.fighters[0];a.superSpecialCooldownMs=500;tick(e,{special:true,downModifier:true,superDirection:1});assert.equal(a.action,'none');assert.equal(a.dropMs,0);assert.equal(a.downSpecialCooldownMs,0);assert.equal(a.y,200);
  const before=a.superSpecialCooldownMs;e.paused=true;run(e,200);assert.equal(a.superSpecialCooldownMs,before);e.paused=false;a.hitstopMs=100;run(e,100);assert.ok((a.superSpecialCooldownMs??0)<(before??0)-90);
 });
 test('held special never refires after cooldown',()=>{
@@ -161,16 +162,16 @@ test('four players have independent cooldowns and death/reset/finish clear owned
  const e=arena('strawberry',STEP_MS,['peach','trash','aubergine']);e.fighters.forEach((f,i)=>{place(f,200+i*200);f.invulnerableMs=2000;});
  e.step(e.fighters.map(()=>({...idleInput(),special:true,downModifier:true,right:true})));
  for(const f of e.fighters)assert.equal(f.superSpecialCooldownMs,SUPER_SPECIALS[f.character].cooldownMs);
- e.fighters[1].x=e.bounds.right+1;tick(e);assert.equal(e.fighters[1].superSpecialCooldownMs,SUPER_SPECIALS.peach.cooldownMs);assert.ok(e.superAttacks.every(a=>a.owner!==1));
+ finishCutscene(e);e.fighters[1].x=e.bounds.right+1;tick(e);assert.equal(e.fighters[1].superSpecialCooldownMs,SUPER_SPECIALS.peach.cooldownMs-STEP_MS);assert.ok(e.superAttacks.every(a=>a.owner!==1));
  e.config.mode='tutorial';e.resetTutorial();assert.equal(e.superAttacks.length,0);assert.ok(e.fighters.every(f=>f.voidMs===0&&f.superSpecialCooldownMs===0));
- const finish=arena('trash');cast(finish);finish.config.timeLimitMs=1;finish.remainingMs=STEP_MS;tick(finish);assert.equal(finish.phase,'finished');assert.equal(finish.superAttacks.length,0);assert.equal(finish.fighters[0].voidMs,0);
+ const finish=arena('trash');cast(finish);finish.config.timeLimitMs=1;finish.remainingMs=STEP_MS;finish.fighters[0].score=1;tick(finish);assert.equal(finish.phase,'finished');assert.equal(finish.superAttacks.length,0);assert.equal(finish.fighters[0].voidMs,0);
 });
 for(const rate of [25,STEP_MS]){
  test('both void windows expire before either flame hits at '+rate,()=>{
   const e=arena('trash',rate,['trash']);place(e.fighters[1],580);
-  tick(e,{downModifier:true,special:true,right:true},{downModifier:true,special:true,left:true});
+  tick(e,{downModifier:true,special:true,right:true},{downModifier:true,special:true,left:true});finishCutscene(e);tick(e);
   run(e,1000-2*rate);assert.equal(e.fighters[0].damage,0);assert.equal(e.fighters[1].damage,0);tick(e);
-  assert.equal(e.fighters[0].damage,30);assert.equal(e.fighters[1].damage,30);
+  assert.equal(e.fighters[0].damage,34);assert.equal(e.fighters[1].damage,34);
  });
  for(const direction of [-1,1] as const)test('back against a wall permits an outward dash '+direction+' '+rate,()=>{
   const e=arena('default',rate);place(e.fighters[1],500-200*direction);e.platforms.push(wall(direction===1?478:514));cast(e,direction);run(e,300-rate);
@@ -187,5 +188,5 @@ test('late down input cannot upgrade a snapshotted ordinary special, including h
  assert.equal(a.action,'special');assert.equal(a.superSpecialCooldownMs,0);assert.equal(a.downSpecialCooldownMs,0);}
 });
 test('match end clears the super pose and cooldown together with virtual immunity',()=>{
- const e=arena('trash');cast(e);e.config.timeLimitMs=1;e.remainingMs=STEP_MS;tick(e);assert.equal(e.phase,'finished');assert.equal(e.fighters[0].action,'none');assert.equal(e.fighters[0].superSpecialCooldownMs,0);assert.equal(e.fighters[0].voidMs,0);
+ const e=arena('trash');cast(e);e.config.rule='time';e.config.timeLimitMs=1;e.remainingMs=STEP_MS;e.fighters[0].score=1;tick(e);assert.equal(e.phase,'finished');assert.equal(e.fighters[0].action,'none');assert.equal(e.fighters[0].superSpecialCooldownMs,0);assert.equal(e.fighters[0].voidMs,0);
 });

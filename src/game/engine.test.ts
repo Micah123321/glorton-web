@@ -63,29 +63,29 @@ test('simultaneous active punches trade fairly', () => {
   assert.equal(e.fighters[0].damage, 5); assert.equal(e.fighters[1].damage, 5);
 });
 
-test('airborne combo scales damage before knockback; landing clears attribution', () => {
+test('airborne combo scales damage before knockback; landing retains timed ringout attribution', () => {
   const e = match(); const [a, b] = e.fighters;
   Object.assign(b, { x: 530, y: 150, vy: 0, grounded: false, platformId: null, combo: 4 });
   step(e, 3, { punch: true }); assert.equal(b.damage, 10); assert.equal(b.combo, 5); assert.equal(b.lastAttacker, 0);
   Object.assign(b, { x: 650, y: 150, vy: 6, vx: 0, hitstopMs: 0, stunMs: 500, state: 'thrown' });
-  step(e); assert.equal(b.state, 'down'); assert.equal(b.combo, 2); assert.equal(b.lastAttacker, null); assert.ok(b.grounded); assert.ok(a.actionHit.includes(1));
+  step(e); assert.equal(b.state, 'down'); assert.equal(b.combo, 2); assert.equal(b.lastAttacker, 0); assert.ok(b.grounded); assert.ok(a.actionHit.includes(1));
 });
 
-test('shield drains .2, absorbs baseDamage/5, and regenerates .1', () => {
+test('shield drains .5, applies block cost and push, and regenerates .1', () => {
   const e = match(); const b = e.fighters[1]; b.x = 530;
-  step(e, 3, { punch: true }, { shield: true }); assert.equal(b.damage, 0); near(b.shield, 98.4); near(b.vx, 0); assert.equal(b.state, 'shield');
-  step(e); near(b.shield, 98.5);
+  step(e, 3, { punch: true }, { shield: true }); assert.equal(b.damage, 0); near(b.shield, 100-3*DEFENSE.drainPer25Ms-shieldCost(5,3)); assert.ok(b.vx>0); assert.equal(b.state, 'shield');
+  step(e); near(b.shield, 92);
 });
 
 test('depleted shield breaks instead of allowing indefinite protection', () => {
   const e = match(); const b = e.fighters[1]; b.x = 530; b.shield = 0.5;
-  step(e, 3, { punch: true }, { shield: true }); assert.equal(b.shield, 0); assert.notEqual(b.state, 'shield'); assert.ok(b.damage > 0);
+  step(e, 1, {}, { shield: true }); assert.equal(b.shield, 0); assert.equal(b.stunMs,DEFENSE.breakMs); step(e,3,{punch:true},{shield:true});assert.notEqual(b.state,'shield');assert.ok(b.damage>0);
 });
 
 test('shield plus movement dodges, moves and avoids active punch', () => {
   const e = match(); const b = e.fighters[1]; b.x = 530;
   step(e, 3, { punch: true }, { shield: true, left: true });
-  assert.equal(b.state, 'dodge'); assert.equal(b.action, 'dodge'); assert.equal(b.damage, 0); near(b.x, 518);
+  assert.equal(b.state, 'dodge'); assert.equal(b.action, 'dodge'); assert.equal(b.damage, 0); near(b.x, 530-3*8*CHARACTER.peach.speed*1.2*DEFENSE.dodgeSpeedScale);
   step(e, 16, {}, { shield: true, left: true }); assert.equal(b.action, 'none');
 });
 
@@ -320,9 +320,9 @@ test('25ms and 60Hz preserve one-second movement and shield drain/regeneration',
   for (const stepMs of [LEGACY_STEP_MS, STEP_MS]) {
     const e = match({}, stepMs); const f = e.fighters[0]; const ticks = Math.round(1000 / stepMs);
     step(e, ticks, { right: true }); near(f.x, 692); near(f.vx, 4.8);
-    f.shield = 80; step(e, ticks, { shield: true }); near(f.shield, 72);
-    step(e, ticks); near(f.shield, 76);
-    f.shield = 0.4; step(e, Math.round(50 / stepMs), { shield: true });
+    f.shield = 80; step(e, ticks, { shield: true }); near(f.shield, 60);
+    step(e, ticks); near(f.shield, 64);
+    f.shield = 0.4; step(e, Math.ceil(0.4/(DEFENSE.drainPer25Ms*stepMs/25)), { shield: true });
     assert.equal(f.shield, 0); assert.notEqual(f.state, 'shield');
   }
 });
@@ -418,8 +418,8 @@ test('action windows use accelerated basic playback and unchanged skill playback
   step(e, 1, { punch: true }); assert.equal(e.fighters[1].damage, 5); assert.equal(e.fighters[0].actionFrame, 3);
 });
 
-test('uppercut requires grounded and stationary state as in original Fighter.Attack',()=>{
- for(const hz of [25,STEP_MS]){const e=match({},hz);Object.assign(e.fighters[0],{grounded:false,platformId:null,y:60});step(e,1,{punch:true,upModifier:true});assert.equal(e.fighters[0].action,'none');const run=match({},hz);step(run,1,{right:true,punch:true,upModifier:true});assert.equal(run.fighters[0].action,'none');const still=match({},hz);step(still,1,{punch:true,upModifier:true});assert.equal(still.fighters[0].action,'uppercut');}
+test('up punch selects uppercut on ground and air punch in air',()=>{
+ for(const hz of [25,STEP_MS]){const e=match({},hz);Object.assign(e.fighters[0],{grounded:false,platformId:null,y:60});step(e,1,{punch:true,upModifier:true});assert.equal(e.fighters[0].action,'airPunch');const run=match({},hz);step(run,1,{right:true,punch:true,upModifier:true});assert.equal(run.fighters[0].action,'uppercut');const still=match({},hz);step(still,1,{punch:true,upModifier:true});assert.equal(still.fighters[0].action,'uppercut');}
 });
 
 test('default 60Hz long match keeps all clocks, fighters and projectiles finite', () => {
@@ -441,9 +441,9 @@ test('Mogadishu explosion regions damage entrants and preserve environmental att
  const e=match({stage:'mogadishu'}),f=e.fighters[0],hazard=getStage('mogadishu').hazards[0];
  Object.assign(f,{x:hazard.x+hazard.width/2,y:hazard.y+10,vx:0,vy:0,grounded:false,platformId:null,state:'air',lastAttacker:1});
  e.step([]);
- assert.ok(f.damage>0);assert.equal(f.lastAttacker,null);assert.ok(e.explosions.some(x=>x.environmental));
+ assert.ok(f.damage>0);assert.equal(f.lastAttacker,1);assert.ok(e.explosions.some(x=>x.environmental));
  f.x=getStage('mogadishu').bounds.left-1;f.hitstopMs=0;e.step([]);
- assert.equal(e.fighters[1].kills,0);assert.equal(f.deaths,1);
+ assert.equal(e.fighters[1].kills,1);assert.equal(f.deaths,1);
 });
 
 test('B52 lower airflow carries a falling fighter right and resets downward velocity',()=>{
@@ -729,7 +729,7 @@ test('thrown mines attach, arm after one second and explode on proximity includi
   step(e);assert.equal(item.state,'attached');assert.equal(item.platformId,'upper');assert.equal(item.armed,false);
   step(e,39);assert.equal(item.armed,false);step(e);assert.equal(item.armed,true);
   Object.assign(a,{x:item.x,y:152.65,grounded:true,platformId:'upper'});step(e);
-  assert.equal(e.items.length,0);assert.equal(a.damage,15);assert.equal(a.lastAttacker,0);
+  assert.equal(e.items.length,0);assert.equal(a.damage,15);assert.equal(a.lastAttacker,null);
 });
 
 test('a flying mine damages each target once and ricochets instead of exploding', () => {
@@ -884,13 +884,13 @@ test('real input retains short tap jumps, classic up attacks and autorepeat supp
   assert.equal(e.events.filter(event=>event.kind==='jump').length,1);
 });
 
-test('thrown fighters retain horizontal speed against either solid side wall at both rates', () => {
+test('thrown fighters bounce at half horizontal speed against either solid side wall at both rates', () => {
   for(const stepMs of [25,STEP_MS]) for(const direction of [-1,1]) {
     const e=match({},stepMs), f=e.fighters[0];
     e.platforms=[{id:'box',x:100,y:100,width:100,height:20,oneWay:false,dx:0,dy:0}];
     Object.assign(f,{x:direction===1?60:240,y:125,vx:80*direction,vy:0,state:'thrown',grounded:false});
     (e as unknown as {move(f:Fighter):void}).move(f);
-    near(f.x,direction===1?86:214);near(f.vx,-80*direction);assert.equal(f.state,'thrown');
+    near(f.x,direction===1?86:214);near(f.vx,-80*direction*DEFENSE.wallBounce);assert.equal(f.state,'thrown');
   }
 });
 
@@ -931,17 +931,18 @@ test('explosion damage ends on BoomMatter frame eight while BoomWave survives to
   }
 });
 
-test('explosion force hits teammates and downed fighters while preserving immunity and shield semantics', () => {
+test('explosion force spares teammates but hits downed opponents and preserves immunity', () => {
   const e=grenadeExplosion(25,[1,2,1,2]), explosion=e.explosions[0], teammate=e.fighters[2], immune=e.fighters[3];
   Object.assign(teammate,{x:explosion.x,y:152.65,state:'down',damage:250});
   Object.assign(immune,{x:explosion.x,y:152.65,invulnerableMs:100});e.step([]);
-  assert.equal(teammate.damage,270);assert.equal(teammate.state,'thrown');assert.equal(teammate.lastAttacker,0);
+  assert.equal(teammate.damage,250);assert.equal(teammate.state,'down');assert.equal(teammate.lastAttacker,null);
+  const hostile=grenadeExplosion(25,[1,2,2,2]),downed=hostile.fighters[2];Object.assign(downed,{x:hostile.explosions[0].x,y:152.65,state:'down',damage:250});hostile.step([]);assert.equal(downed.damage,270);assert.equal(downed.state,'thrown');assert.equal(downed.lastAttacker,0);
   assert.equal(immune.damage,0);assert.ok(explosion.hitIds.includes(immune.id));
   immune.invulnerableMs=0;step(e);assert.equal(immune.damage,0);
-  const shielded=grenadeExplosion(25,[1,2,1,2]), ally=shielded.fighters[2];
+  const shielded=grenadeExplosion(25,[1,2,2,2]), ally=shielded.fighters[2];
   Object.assign(ally,{x:shielded.explosions[0].x,y:152.65});
   shielded.step([idleInput(),idleInput(),input({shield:true})]);
-  assert.equal(ally.damage,0);assert.equal(ally.state,'thrown');near(ally.shield,95.8);
+  assert.equal(ally.damage,0);assert.equal(ally.state,'thrown');near(ally.shield,100-DEFENSE.drainPer25Ms-shieldCost(20,8));
 });
 
 test('pause freezes explosion lifetime and tutorial reset clears active explosions', () => {

@@ -10,7 +10,7 @@ export interface Fighter {
  damage:number; combo:number; stocks:number; shield:number; invulnerableMs:number; stunMs:number; hitstopMs:number; spawnMs:number;
  downSpecialCooldownMs:number; upSpecialReady:boolean; lastAttacker:number|null; kills:number; deaths:number; actionHit:number[]; fired:boolean;
  aiCooldownMs:number; platformId:string|null; dropMs:number; targetId:number|null;
- hitAtMs?:number;
+ hitAtMs?:number; eliminatedAtMs?:number;
  superSpecialCooldownMs?:number; voidMs?:number;
  skin?:string; team?:number; score?:number; heldItem?:ItemKind|null; starMs?:number; electricMs?:number; aiTargetId?:number|null;
 }

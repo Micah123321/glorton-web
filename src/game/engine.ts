@@ -422,7 +422,7 @@ export class ArenaEngine {
     const direction=(Number(input.right)-Number(input.left)) as -1|0|1;
     const shield=input.shield&&(!mem.previous.shield||(input.left&&!mem.previous.left)||(input.right&&!mem.previous.right));
     const releasing=fighter.state==='shield'&&!input.shield;
-    const busy=fighter.hitstopMs>0||fighter.action!=='none'||fighter.stunMs>this.stepMs||(mem.defenseLockMs??0)>0||releasing||(!fighter.grounded&&shield);
+    const busy=fighter.hitstopMs>0||fighter.action!=='none'||fighter.stunMs>this.stepMs||(mem.defenseLockMs??0)>0||releasing||(!fighter.grounded&&(shield||!!mem.buffered?.shield));
     if(punch||special||jump||shield){
       mem.buffered=busy?{punch,special,jump,shield,dodgeDirection:shield?direction:0,superPressed:!!input.superPressed,upModifier:input.upModifier,downModifier:this.downIntent(input),superDirection:special&&(input.superPressed||!input.upModifier&&this.downIntent(input))?this.superDirection(input):0,expiresMs:this.timeMs+150}:undefined;
       return input;
@@ -510,7 +510,10 @@ export class ArenaEngine {
       }
       return;
     }
-    if (fighter.state === 'shield') {fighter.state='idle';mem.defenseLockMs=DEFENSE.releaseMs;fighter.vx=0;return;}
+    if (fighter.state === 'shield') {
+      fighter.state=fighter.grounded?'idle':'air';
+      if(fighter.grounded){mem.defenseLockMs=DEFENSE.releaseMs;fighter.vx=0;return;}
+    }
     if (direction) {
       fighter.facing = direction > 0 ? 1 : -1;
       fighter.vx = direction * 8 * CHARACTER[fighter.character].speed * MOVEMENT_SPEED_SCALE;
@@ -633,7 +636,7 @@ export class ArenaEngine {
       const motion = UPPER_MOTION[fighter.character];
       if (fighter.actionFrame <= motion.dampingUntil) {
         const decay = Math.pow(motion.damping, this.dt);
-        const fixed = 0.5 / (1 - motion.damping);
+        const fixed = (getStage(this.config.stage).gravity??0.5) / (1 - motion.damping);
         mem.travelY = motion.damping * fixed * this.dt + motion.damping * (fighter.vy - fixed) * (1 - decay) / (1 - motion.damping);
         mem.nextVy = fixed + (fighter.vy - fixed) * decay;
         fighter.vy *= decay;
@@ -698,9 +701,10 @@ export class ArenaEngine {
     for (const p of this.platforms) {
       if (x + HALF_WIDTH <= p.x || x - HALF_WIDTH >= p.x + p.width) continue;
       if (p.oneWay && fighter.dropMs > 0) continue;
-      // A rising platform can cross the feet between frames; compare the previous
-      // feet against its previous height, not the already-updated surface.
-      const oldSurface=Math.abs(p.dy)<=50?p.y-p.dy:p.y;
+      // Carried feet already use the new surface; airborne crossings still compare
+      // against the previous height so rising platforms can catch falling fighters.
+      const carried=fighter.grounded&&fighter.platformId===p.id;
+      const oldSurface=carried?p.y:Math.abs(p.dy)<=50?p.y-p.dy:p.y;
       if (fighter.vy >= 0 && oldY <= oldSurface + 0.15 && y >= p.y && (!floor || p.y < floor.y)) floor = p;
       if (!p.oneWay && fighter.vy < 0 && oldY - HEIGHT >= p.y + p.height - 0.01 && y - HEIGHT < p.y + p.height) {
         y = Math.max(y, p.y + p.height + HEIGHT);
@@ -815,7 +819,7 @@ export class ArenaEngine {
     }
     if (['punch','runPunch','airPunch','uppercut'].includes(attacker.action)) this.pickupItem(attacker);
     for (const victim of this.fighters) {
-      if (!this.isOpponent(attacker, victim) || (victim.starMs ?? 0) > 0 || victim.id === attacker.id || victim.stocks <= 0 || attacker.actionHit.includes(victim.id) || victim.invulnerableMs > 0 || (victim.voidMs??0)>0 || victim.state === 'spawn' || victim.state === 'grabbed' || victim.state === 'down' || this.dodgeProtected(victim)) continue;
+      if (!this.isOpponent(attacker, victim) || (victim.starMs ?? 0) > 0 || victim.id === attacker.id || victim.stocks <= 0 || attacker.actionHit.includes(victim.id) || victim.invulnerableMs > 0 || (victim.voidMs??0)>0 || victim.state === 'spawn' || victim.state === 'grabbed' || this.downProtected(victim) || this.dodgeProtected(victim)) continue;
       const forward = (victim.x - attacker.x) * attacker.facing;
       const vertical = victim.y - attacker.y;
       let damage = 5, power = 3, angle = 45 * attacker.facing, electricMs = 0;
@@ -1130,8 +1134,9 @@ export class ArenaEngine {
         if(!p||Math.abs(p.dx)>50||Math.abs(p.dy)>50) return false;
         field.x=p.x+field.offsetX;field.y=p.y+field.offsetY;
       } else if(field.kind==='peachBomb'&&field.ageMs<1200) {
-        const x=field.x,y=field.y,dx=field.vx*this.dt,dy=field.vy*this.dt+.25*this.dt*(this.dt+1);
-        field.vy+=.5*this.dt;
+        const gravity=getStage(this.config.stage).gravity??.5;
+        const x=field.x,y=field.y,dx=field.vx*this.dt,dy=field.vy*this.dt+gravity*.5*this.dt*(this.dt+1);
+        field.vy+=gravity*this.dt;
         let first=2,contact:Platform|undefined;
         for(const p of this.platforms) {
           // One-way decks have a top surface; their sides and undersides do not block a toss.
@@ -1174,7 +1179,7 @@ export class ArenaEngine {
     if((victim.voidMs??0)>0)return;
     // Endurance allies stay immune even to the forced hits used by item explosions.
     if (this.config.mode === 'endurance' && attacker.id > 0 && victim.id > 0 && attacker.id !== victim.id) return;
-    if ((victim.id !== attacker.id && !this.isOpponent(attacker, victim)) || victim.stocks <= 0 || (victim.starMs ?? 0) > 0 || victim.invulnerableMs > 0 || victim.state === 'spawn' || this.dodgeProtected(victim) || (victim.state === 'down' && !force)) return;
+    if ((victim.id !== attacker.id && !this.isOpponent(attacker, victim)) || victim.stocks <= 0 || (victim.starMs ?? 0) > 0 || victim.invulnerableMs > 0 || victim.state === 'spawn' || this.dodgeProtected(victim) || (!force && this.downProtected(victim))) return;
     // A volley keeps its first-contact combo multiplier and advances that combo once.
     let contact=volley?.targets.find(target=>target.player===victim.id);
     let swordHits=0;
@@ -1191,6 +1196,7 @@ export class ArenaEngine {
     }
     let impactDamage=damage;
     let shielded = victim.state === 'shield' && victim.shield > 0;
+    let brokeShield=false;
     if (shielded) {
       let shieldDamage=shieldCost(damage,power,superHit),remaining=0;
       if(swordHits&&volley&&contact){
@@ -1213,11 +1219,13 @@ export class ArenaEngine {
       if(attacker.id>=0&&this.isOpponent(attacker,victim)){victim.lastAttacker=attacker.id;memory.creditExpiresMs=undefined;}
       this.emit({ kind: 'shield', player: victim.id });
       this.effect('ringout', victim.x, victim.y - 20, 150, 35);
-      if (victim.shield === 0) this.breakShield(victim);
+      if (victim.shield === 0) {this.breakShield(victim);brokeShield=true;}
       if (!force&&!remaining) return;
       if(remaining)shielded=false;
     }
     if(!shielded) {
+      // Overflow in the breaking contact keeps its punishment; a later valid hit replaces it.
+      if(!brokeShield)this.memory[victim.id].shieldBreakMs=0;
       this.memory[victim.id].buffered=undefined;
       if(contact&&volley?.firstHitDamage!==undefined){
         // Shields consume the colliding swords, but preserve the first damaging hit.
@@ -1301,12 +1309,16 @@ export class ArenaEngine {
     return near;
   }
 
+  private downProtected(fighter:Fighter):boolean {
+    return fighter.state==='down'&&(this.memory[fighter.id].shieldBreakMs??0)<=0;
+  }
+
   private dodgeProtected(fighter:Fighter):boolean {
     return fighter.state==='dodge'&&fighter.actionMs+TIME_EPSILON<DEFENSE.dodgeInvulnerableMs;
   }
 
   private projectileTarget(owner: Fighter, victim: Fighter): boolean {
-    return (victim.voidMs??0)<=0 && this.isOpponent(owner, victim) && victim.id !== owner.id && victim.stocks > 0 && (victim.starMs ?? 0) <= 0 && victim.invulnerableMs <= 0 && !this.dodgeProtected(victim) && !['spawn', 'down'].includes(victim.state);
+    return (victim.voidMs??0)<=0 && this.isOpponent(owner, victim) && victim.id !== owner.id && victim.stocks > 0 && (victim.starMs ?? 0) <= 0 && victim.invulnerableMs <= 0 && !this.dodgeProtected(victim) && victim.state!=='spawn' && !this.downProtected(victim);
   }
 
   private updateProjectiles(hits: Hit[]): void {
@@ -1620,6 +1632,7 @@ export class ArenaEngine {
   private finishTimedMatch(): void {
     const sides = new Map<string, {score:number;players:number[]}>();
     for (const f of this.fighters) {
+      if(f.stocks<=0)continue;
       const key = f.team === undefined ? 'p' + f.id : 't' + f.team;
       const side = sides.get(key) ?? {score:0,players:[]};
       side.score += f.score ?? 0; side.players.push(f.id); sides.set(key, side);
@@ -1679,6 +1692,7 @@ export class ArenaEngine {
     this.memory[fighter.id].navigationRetryMs = 0;
     this.memory[fighter.id].recoveryPlatformId = undefined;
     if (fighter.stocks > 0) {
+      delete fighter.eliminatedAtMs;
       fighter.y -= 65; fighter.invulnerableMs = 3000; fighter.spawnMs = 600; fighter.state = 'spawn';
     } else { fighter.state = 'eliminated'; fighter.invulnerableMs = fighter.spawnMs = 0; }
   }
@@ -1694,6 +1708,7 @@ export class ArenaEngine {
       if (killer && this.isOpponent(killer, fighter)) { killer.kills++; killer.score = (killer.score ?? 0) + 1; }
       fighter.deaths++; fighter.score = (fighter.score ?? 0) - 1;
       if (this.config.mode !== 'tutorial' && (this.config.rule !== 'time'||this.suddenDeath)) fighter.stocks--;
+      if (fighter.stocks <= 0) fighter.eliminatedAtMs = this.timeMs;
     }
     if (this.config.mode === 'endurance') {
       const defeated = out.filter(fighter => fighter.id > 0 && fighter.stocks <= 0);
@@ -1936,9 +1951,26 @@ export class ArenaEngine {
     }
     if(!fighter.grounded||mem.shieldBroken||fighter.shield<=0||fighter.state==='down')mem.aiShieldUntilMs=0;
     if((mem.aiShieldUntilMs??0)>this.timeMs+TIME_EPSILON){input.shield=true;return input;}
+    // Keep a viable navigation jump; otherwise recover before reacting to nearby hazards.
+    if(!fighter.grounded){const navigation=this.navigatePlatforms(fighter,opponent);if(navigation)return navigation;}
+    if(fighter.grounded)mem.recoveryPlatformId=undefined;
+    const solids=this.platforms.filter(p=>!p.oneWay);
+    const support=this.platforms.find(p=>p.id===(fighter.grounded?fighter.platformId:mem.recoveryPlatformId))
+      ?? [...(solids.length?solids:this.platforms)].sort((a,b)=>Math.abs(a.x+a.width/2-fighter.x)-Math.abs(b.x+b.width/2-fighter.x))[0];
+    if(!fighter.grounded&&support)mem.recoveryPlatformId=support.id;
+    const outside=support?fighter.x<support.x+6||fighter.x>support.x+support.width-6:false;
+    const recovering=!fighter.grounded&&(outside||fighter.y>(support?.y??250)+40);
+    if(recovering){
+      const margin=support?Math.min(45,support.width/2):0;
+      const targetX=support?clamp(fighter.x,support.x+margin,support.x+support.width-margin):opponent.x;
+      input.left=targetX<fighter.x-1;input.right=targetX>fighter.x+1;
+      if(fighter.jumpCount===1&&fighter.vy+TIME_EPSILON>=-3)input.jump=true;
+      else if(fighter.upSpecialReady&&fighter.vy>-2){input.special=true;input.upModifier=true;}
+      return input;
+    }
     if(level>=8){
       const danger=this.items.find(item=>item.kind!=='star'&&item.heldBy===null&&item.state!=='waiting'&&Math.abs(item.y-fighter.y)<70&&Math.abs(item.x-fighter.x)<100)
-        ??this.specialFields.find(field=>field.kind==='peachBomb'&&field.owner!==fighter.id&&Math.abs(field.y-fighter.y)<90&&Math.abs(field.x-fighter.x)<140);
+        ??this.specialFields.find(field=>field.kind==='peachBomb'&&this.fighters[field.owner]&&this.isOpponent(fighter,this.fighters[field.owner])&&Math.abs(field.y-fighter.y)<90&&Math.abs(field.x-fighter.x)<140);
       const shot=this.projectiles.find(p=>p.owner!==fighter.id&&this.fighters[p.owner]&&this.isOpponent(fighter,this.fighters[p.owner])&&Math.abs(p.y-(fighter.y-20))<35&&Math.abs(p.x-fighter.x)<80+level*4&&(fighter.x-p.x)*p.vx>0);
       if(danger){
         mem.navigation=undefined;
@@ -1956,13 +1988,8 @@ export class ArenaEngine {
         mem.navigation=undefined;input.left=star.x<fighter.x-8;input.right=star.x>fighter.x+8;input.jump=star.y<fighter.y-45;return input;
       }
     }
-    const navigation=this.navigatePlatforms(fighter,opponent);
+    const navigation=fighter.grounded?this.navigatePlatforms(fighter,opponent):null;
     if(navigation)return navigation;
-    const solids = this.platforms.filter(p => !p.oneWay);
-    if(fighter.grounded)mem.recoveryPlatformId=undefined;
-    const support = this.platforms.find(p=>p.id===(fighter.grounded?fighter.platformId:mem.recoveryPlatformId)) ?? [...(solids.length ? solids : this.platforms)].sort((a,b) => Math.abs(a.x + a.width / 2 - fighter.x) - Math.abs(b.x + b.width / 2 - fighter.x))[0];
-    if(!fighter.grounded&&support)mem.recoveryPlatformId=support.id;
-    const outside = support ? fighter.x < support.x + 6 || fighter.x > support.x + support.width - 6 : false;
     const standing = fighter.grounded ? this.platforms.find(p => p.id === fighter.platformId) : undefined;
     // Without a traversable route, hold a stable point inside the current support.
     // A position-dependent inward target flips back toward the enemy each edge frame.
@@ -1989,10 +2016,9 @@ export class ArenaEngine {
     if(fighter.grounded&&!mem.shieldBroken&&fighter.shield>0&&opponent.action!=='none'&&Math.abs(opponent.x-fighter.x)<80&&Math.abs(opponent.y-fighter.y)<55&&this.random()<Math.min(.96,.1+level*.043)){
       mem.aiShieldUntilMs=this.timeMs+240+level*5;input.left=input.right=false;input.shield=true;return input;
     }
-    const recovering = !fighter.grounded && (outside || fighter.y > (support?.y ?? 250) + 40);
     const needsHeight = opponent.y < fighter.y - 45;
     const obstacle = this.platforms.some(p => !p.oneWay && fighter.y > p.y + 1 && fighter.y - HEIGHT < p.y + p.height && Math.abs((dx > 0 ? p.x : p.x + p.width) - fighter.x) < 60);
-    if(!recovering&&!outside&&!fighter.heldItem) {
+    if(!outside&&!fighter.heldItem) {
       // Ready skills get the next usable decision, including an in-range secondary enemy.
       const targets=[opponent,...this.fighters.filter(f=>f.id!==opponent.id&&f.stocks>0&&this.isOpponent(fighter,f)).sort((a,b)=>Math.abs(a.x-fighter.x)-Math.abs(b.x-fighter.x))];
       for(const target of targets) {
@@ -2013,8 +2039,7 @@ export class ArenaEngine {
         input.downModifier=input.special=true;return input;
       }
     }
-    if ((recovering || needsHeight || obstacle) && (fighter.grounded || (fighter.jumpCount === 1 && fighter.vy + TIME_EPSILON >= -3))) input.jump = true;
-    else if (recovering && fighter.upSpecialReady && fighter.vy > -2) { input.special = true; input.upModifier = true; }
+    if ((needsHeight || obstacle) && (fighter.grounded || (fighter.jumpCount === 1 && fighter.vy + TIME_EPSILON >= -3))) input.jump = true;
     else if (fighter.heldItem && Math.abs(opponent.x - fighter.x) < 280 && Math.abs(opponent.y - fighter.y) < 100) {
       fighter.facing = opponent.x < fighter.x ? -1 : 1;
       input.punch = true;

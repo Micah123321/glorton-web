@@ -12,7 +12,7 @@ function cast(e:ArenaEngine,action:Action,ms=2000){let peak=0,combo=0;for(let i=
 for(const stepMs of [25,STEP_MS]){
  for(const facing of [-1,1] as const){
   test('volley keeps a close-range advantage without combo multiplication '+stepMs+' '+facing,()=>{
-   for(const [character,action,cap]of [['trash','upSpecial',18],['aubergine','downSpecial',20]] as const){
+   for(const [character,action,cap]of [['trash','upSpecial',18],['aubergine','downSpecial',40]] as const){
     const e=arena(character,stepMs);e.fighters[0].facing=facing;e.fighters[1].x=500+(character==='aubergine'?120:10)*facing;
     const result=cast(e,action);assert.equal(result.peak,cap,character);assert.equal(result.combo,3);
     assert.equal(e.fighters[0].damage,0);assert.ok(e.projectiles.every(p=>p.ageMs<=p.lifeMs+stepMs));
@@ -39,7 +39,7 @@ for(const stepMs of [25,STEP_MS]){
    Object.assign(b,{invulnerableMs:0,starMs:0,state:'idle',team:undefined,...patch});a.team=0;hit();assert.equal(volley.targets.length,0);
   }
   Object.assign(b,{team:1,state:'shield',invulnerableMs:0,starMs:0});hit();hit();hit();hit();
-  assert.equal(b.damage,0);assert.equal(b.combo,2);assert.ok(Math.abs(b.shield-96.4)<1e-8);
+  assert.equal(b.damage,0);assert.equal(b.combo,2);assert.ok(Math.abs(b.shield-82)<1e-8);
   b.state='idle';hit();assert.equal(b.damage,0);
  });
  test('trash burst retains twenty original ballistic fragments '+stepMs,()=>{

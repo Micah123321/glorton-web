@@ -53,7 +53,8 @@ function outgoing(source:Platform,fromX:number,targetX:number,speed:number,platf
  for(const direction of [-1,1] as const)for(const kind of ['walk','jump'] as const){
   const leg=traceLeg(source,direction===1?right:left,kind,direction,speed,platforms,stage);if(leg)legs.push(leg);
  }
- for(const destination of platforms)if(destination.y<source.y-80&&destination.y>=source.y-175){
+ const maxClimb=175*.5/(stage.gravity??.5);
+ for(const destination of platforms)if(destination.y<source.y-80&&destination.y>=source.y-maxClimb){
   const positions=new Set([clamp(fromX,left,right),clamp(targetX,left,right),left,right]);
   for(const x of positions){
    const direction=destination.x+destination.width/2<x?-1:1;
