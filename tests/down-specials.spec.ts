@@ -44,5 +44,5 @@ test('down skills and four HUD slots remain readable at narrow width; settings s
  await page.screenshot({path:'artifacts/down-special-mobile.png',fullPage:true});
  await page.keyboard.press('Escape');await page.getByRole('button',{name:'操作设置'}).click();
  await page.locator('[data-bind-player="0"][data-bind-action="downSpecial"]').click();await page.keyboard.press('KeyX');
- await expect(page.locator('[data-bind-player="0"][data-bind-action="downSpecial"]')).toHaveText('X');await expect(page.locator('.combo-row')).toHaveCount(0);await page.screenshot({path:'artifacts/down-special-controls-mobile.png',fullPage:true});
+ await expect(page.locator('[data-bind-player="0"][data-bind-action="downSpecial"]')).toHaveText('X');await expect(page.locator('.combo-row')).toHaveCount(3);await expect(page.locator('.combo-row').filter({hasText:'下招'})).toContainText('S + K');await page.screenshot({path:'artifacts/down-special-controls-mobile.png',fullPage:true});
 });

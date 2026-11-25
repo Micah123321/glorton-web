@@ -60,6 +60,8 @@ test('modern input and capped stock coefficient are described precisely',async({
   await page.goto('/');await page.locator('[data-action=controls]').click();
   await expect(page.locator('#input-mode-help')).toContainText('地面同时按上方向＋拳可出上勾拳');
   await expect(page.locator('#input-mode-help')).toContainText('单按上方向立即跳跃');
+  await expect(page.locator('#input-mode-help')).toContainText('下＋左/右＋特殊出终极技');
+  await expect(page.locator('.combo-row')).toHaveCount(3);
   await page.screenshot({path:'artifacts/modern-controls-copy.png',fullPage:true});await page.keyboard.press('Escape');
   await page.locator('[data-action=endurance]').click();await page.locator('[data-character=default]').click();await page.locator('[data-action=map]').click();
   await expect(page.locator('.ranked-rule-note')).toContainText('1–2命封顶，3命起递减');

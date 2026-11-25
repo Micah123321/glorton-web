@@ -14,9 +14,9 @@ test('modern short taps survive sampling and releases never create another jump'
  const input=new InputBuffer();input.feed(b.up,true,0);input.feed(b.up,false,1);input.feed(b.down,true,2);input.feed(b.down,false,3);
  const tap=input.sample(16,'modern')[0];assert.equal(tap.jumpPressed,true);assert.equal(tap.jump,true);assert.equal(tap.down,true);assert.equal(input.sample(32,'modern')[0].jump,false);
 });
-test('opposing modern directions do not accidentally select a directional skill',()=>{
+test('opposing modern directions give down priority for specials and keep punches neutral',()=>{
  for(const attack of ['punch','special'] as const){const input=new InputBuffer();[b.up,b.down,b.right,b[attack]].forEach((key,i)=>input.feed(key,true,i));
- const c=input.sample(16,'modern')[0];assert.equal(c[attack],true);assert.equal(c.upModifier,false);assert.ok(!c.downModifier);assert.ok(!c.superPressed);if(attack==='special')assert.equal(c.superDirection,0);}
+ const c=input.sample(16,'modern')[0];assert.equal(c[attack],true);assert.equal(c.upModifier,false);assert.equal(!!c.downModifier,attack==='special');assert.ok(!c.superPressed);if(attack==='special')assert.equal(c.superDirection,1);}
 });
 test('dedicated upper and lower shortcuts override held direction chords in either mode',()=>{
  for(const mode of ['modern','classic'] as const)for(const action of ['upSpecial','downSpecial'] as const){
@@ -54,7 +54,18 @@ test('four-seat validation covers shortcut collisions, malformed upgrades and pa
  const laptop=structuredClone(DEFAULT_BINDINGS);laptop[1]=structuredClone(LAPTOP_BINDINGS);assert.ok(validateBindings(laptop));assert.ok(Object.values(LAPTOP_BINDINGS).every(key=>!key.startsWith('Numpad')));
  assert.equal(loadInputMode(undefined),'modern');assert.equal(loadInputMode('invalid'),'modern');assert.equal(loadInputMode('classic'),'classic');
 });
-test('modern up and punch select an uppercut without delaying standalone jump or redirecting remote attacks',()=>{
+test('modern up and punch select an uppercut without delaying standalone jump and supports up special after jumping',()=>{
  const input=new InputBuffer();input.feed(b.up,true,0);input.feed(b.punch,true,1);const upper=input.sample(16,'modern')[0];assert.equal(upper.punchPressed,true);assert.equal(upper.upModifier,true);assert.equal(upper.jumpPressed,true);
- input.reset();input.feed(b.up,true,20);assert.equal(input.sample(20,'modern')[0].jumpPressed,true);input.feed(b.special,true,21);const remote=input.sample(22,'modern')[0];assert.equal(remote.specialPressed,true);assert.equal(remote.upModifier,false);
+ input.reset();input.feed(b.up,true,20);assert.equal(input.sample(20,'modern')[0].jumpPressed,true);input.feed(b.special,true,21);const remote=input.sample(22,'modern')[0];assert.equal(remote.specialPressed,true);assert.equal(remote.upModifier,true);assert.equal(remote.jump,false);assert.equal(remote.jumpPressed,false);
+});
+
+test('modern special snapshots survive releases and later opposing direction presses',()=>{
+ for(const direction of ['up','down'] as const){
+  const input=new InputBuffer();input.feed(b[direction],true,0);input.feed(b.special,true,1);input.feed(b.special,false,2);input.feed(b[direction],false,3);input.feed(b[direction==='up'?'down':'up'],true,4);
+  const c=input.sample(16,'modern')[0];assert.equal(c.upModifier,direction==='up');assert.equal(c.downModifier,direction==='down');assert.equal(c.specialPressed,true);if(direction==='up'){assert.equal(c.jump,false);assert.equal(c.jumpPressed,false);}
+  assert.equal(input.sample(32,'modern')[0].special,false);
+ }
+});
+test('an up-special clears a later same-sample jump edge without changing its snapshot',()=>{
+ const input=new InputBuffer();input.feed(b.up,true,0);input.feed(b.special,true,1);input.feed(b.up,false,2);input.feed(b.up,true,3);const c=input.sample(16,'modern')[0];assert.equal(c.upModifier,true);assert.equal(c.jump,false);assert.equal(c.jumpPressed,false);
 });
