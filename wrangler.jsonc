@@ -12,6 +12,8 @@
       "/api/*"
     ]
   },
+  "durable_objects": {"bindings": [{"name": "ROOMS", "class_name": "GameRoom"}]},
+  "migrations": [{"tag": "v1-game-room", "new_sqlite_classes": ["GameRoom"]}],
   "d1_databases": [
     {
       "binding": "DB",
