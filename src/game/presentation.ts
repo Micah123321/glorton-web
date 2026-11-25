@@ -24,6 +24,13 @@ export function fighterResources(f:Pick<Fighter,'grounded'|'jumpCount'|'upSpecia
  // Only one air jump exists. An airborne zero count (e.g. respawn) is not jumpable.
  return {airJumps:f.grounded||f.jumpCount===1?1:0,upSpecialReady:f.upSpecialReady,comboMultiplier:f.combo/2,shield:Math.max(0,Math.min(100,f.shield))};
 }
+export function fitHudLabel(label:string,maxWidth:number,measure:(text:string)=>number):string {
+ if(measure(label)<=maxWidth)return label;
+ if(measure('…')>maxWidth)return '';
+ let prefix='';
+ for(const char of label){if(measure(prefix+char+'…')>maxWidth)break;prefix+=char;}
+ return prefix+'…';
+}
 export function starBlinkAlpha(remainingMs:number):number {
  if(remainingMs<=0||remainingMs>2000)return 1;
  const elapsed=(2000-remainingMs)/1000,cycles=2*elapsed+2*elapsed*elapsed;

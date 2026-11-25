@@ -1,7 +1,7 @@
 import type {FrameLimit} from './canvas-host';
 import type { ArenaEngine } from './engine';
 import {ComfortableCamera} from './camera';
-import {ArenaPresentation,fighterIdentity,fighterResources,starBlinkAlpha,matchStatusText} from './presentation';
+import {ArenaPresentation,fighterIdentity,fighterResources,fitHudLabel,starBlinkAlpha,matchStatusText} from './presentation';
 import {RemotePresentation,type RemoteHistory} from './remote-presentation';
 import type { Effect, Fighter, Projectile, SpecialField } from './model';
 import { drawFighter } from './art';
@@ -142,6 +142,8 @@ export class ArenaScene {
   private paintedFrames=0;
   private garbageDraws=0;
   private actors:Fighter[]=[];
+  private readonly hudLabels=new Map<string,{text:string;width:number}>();
+  private readonly overheadTags:{left:number;right:number;y:number}[]=[];
   private loadError='';
   private readonly comfortable=new ComfortableCamera();
   private readonly presentation=new ArenaPresentation();
@@ -226,8 +228,17 @@ export class ArenaScene {
     for(const a of frame.superAttacks)if(visible(a.x,a.y,Math.max(a.radius,a.range,180)))drawSuperAttack(c,a,false);
     for(const fx of frame.effects){if(fx.kind==='coffeeDash'||fx.kind==='superCast'||!visible(fx.x,fx.y,Math.max(150,(fx.size??1)*8)))continue;if(fx.kind==='downCast'||fx.kind==='pencilRain'||!this.originalReady||!originalEffect(c,fx))effect(c,fx);}
     c.restore();
-    c.font='bold 9px sans-serif';c.textAlign='center';
-    for(const f of actors){const x=(f.x-cam.x)*cam.z+W/2+shakeX,y=(f.y-51-cam.y)*cam.z+H/2+shakeY;if(x<-60||x>W+60||y<-20||y>H+20)continue;c.fillStyle=fighterIdentity(f).color;c.fillText(this.labels[f.id]??(e.config.ai?.[f.id]?'CPU':'P'+(f.id+1)),x,y);c.beginPath();c.moveTo(x-2,y+3);c.lineTo(x+2,y+3);c.lineTo(x,y+6);c.closePath();c.fill();}
+    c.font=this.mobile()?'bold 11px sans-serif':'bold 9px sans-serif';c.textAlign='center';let tagCount=0;
+    for(const f of actors){
+     const x=(f.x-cam.x)*cam.z+W/2+shakeX,y=(f.y-51-cam.y)*cam.z+H/2+shakeY;if(x<-60||x>W+60||y<-20||y>H+20)continue;
+     const identity=fighterIdentity(f),name=this.seatName(f),caption=name===identity.label||name==='CPU '+(f.id+1)?name:identity.label+' · '+name;
+     const label=this.fitLabel(c,caption,90),left=x-label.width/2,right=x+label.width/2;let tagY=y;
+     // Stack touching captions; seat markers stay at the fighters' actual positions.
+     for(let i=0;i<tagCount;i++){const other=this.overheadTags[i];if(left<other.right+2&&right>other.left-2&&tagY>other.y-14&&tagY<other.y+14){tagY=other.y-14;i=-1;}}
+     const tag=this.overheadTags[tagCount]??={left,right,y:tagY};tag.left=left;tag.right=right;tag.y=tagY;tagCount++;
+     c.lineWidth=2;c.strokeStyle='#172128';c.strokeText(label.text,x,tagY);c.fillStyle=identity.teamColor;c.fillText(label.text,x,tagY);
+     c.beginPath();c.moveTo(x-2,y+3);c.lineTo(x+2,y+3);c.lineTo(x,y+6);c.closePath();c.fillStyle=identity.color;c.fill();
+    }
     for(const f of actors){
      const identity=fighterIdentity(f),resources=fighterResources(f),x=(f.x-cam.x)*cam.z+W/2+shakeX,y=(f.y-cam.y)*cam.z+H/2+shakeY;
      if(!f.grounded&&!(f.voidMs??0)&&f.state!=='spawn'&&x>=20&&x<=W-20&&y>=0&&y<H-20){
@@ -239,17 +250,25 @@ export class ArenaScene {
      c.save();c.translate(px,py);c.rotate(Math.atan2(sy-H/2,sx-W/2));poly(c,[7,0,-5,-6,-5,6],identity.color,'#f4edcc',3);poly(c,[7,0,-5,-6,-5,6],identity.color,identity.teamColor,1.4);c.restore();
      c.save();c.font='bold 9px sans-serif';c.textAlign='center';c.lineWidth=3;c.strokeStyle='#172128';c.strokeText(identity.label,px,py+17);c.fillStyle='#fff9e6';c.fillText(identity.label,px,py+17);c.restore();
     }
-    const hudWidth=(W-24)/4,compactHud=this.canvas.clientWidth<600;
+    const hudWidth=(W-24)/4,compactHud=this.canvas.clientWidth<(this.mobile()?700:600);
     for(const f of e.fighters){
      const identity=fighterIdentity(f),resources=fighterResources(f),x=12+f.id*hudWidth;
      c.save();c.globalAlpha=f.state==='eliminated'?.45:1;rect(c,x,8,hudWidth-6,compactHud?36:29,'rgba(19,28,35,.82)');rect(c,x,8,3,compactHud?36:29,identity.color);
-     c.font=compactHud?'bold 15px sans-serif':'bold 9px sans-serif';c.textAlign='left';c.fillStyle=identity.color;c.fillText(identity.label,x+8,compactHud?24:20);c.fillStyle='#f4f1dc';c.fillText((!compactHud&&hudWidth>=130?'受击连段 ×':'×')+resources.comboMultiplier.toFixed(1),x+(compactHud?38:29),compactHud?24:20);
+     c.font=compactHud?'bold 15px sans-serif':'bold 9px sans-serif';c.textAlign='left';c.fillStyle=identity.color;
+     const labelRight=compactHud?84:66,baseline=compactHud?24:20;
+     c.fillText(this.fitLabel(c,this.seatName(f),labelRight-8).text,x+8,baseline);
+     c.textAlign='right';c.fillStyle='#f4f1dc';c.fillText((compactHud?'×':'受击连段 ×')+resources.comboMultiplier.toFixed(1),x+hudWidth-12,baseline);c.textAlign='left';
      c.font=compactHud?'13px sans-serif':'8px sans-serif';c.fillStyle='#dbe5ec';c.fillText('盾 '+Math.floor(resources.shield)+'%',x+8,compactHud?39:32);const barX=compactHud?75:48,barWidth=hudWidth-barX-14;rect(c,x+barX,compactHud?33:27,barWidth,4,'#45515c');rect(c,x+barX,compactHud?33:27,barWidth*resources.shield/100,4,resources.shield<20?'#f68b70':'#a6d5eb');c.restore();
     }
     const status=matchStatusText(e);
-    if(status){c.save();c.font='bold 10px sans-serif';c.textAlign='center';const width=c.measureText(status).width+20;rect(c,(W-width)/2,43,width,18,'rgba(19,28,35,.85)');c.fillStyle='#ffe49b';c.fillText(status,W/2,56);c.restore();}
+    if(status){c.save();c.font='bold 10px sans-serif';c.textAlign='center';const width=c.measureText(status).width+20,top=compactHud?48:43;rect(c,(W-width)/2,top,width,18,'rgba(19,28,35,.85)');c.fillStyle='#ffe49b';c.fillText(status,W/2,top+13);c.restore();}
     if(e.phase==='playing')drawSuperCinematics(c,frame.effects,frame.fighters,W,H,time);
     c.setTransform(1,0,0,1,0,0);return true;
+  }
+  private seatName(f:Fighter){return this.labels[f.id]||(this.engine.config.ai?.[f.id]?'CPU ':'P')+(f.id+1);}
+  private fitLabel(c:Ctx,name:string,width:number){
+    const key=c.font+':'+width+':'+name;let label=this.hudLabels.get(key);
+    if(label===undefined){const text=fitHudLabel(name,width,value=>c.measureText(value).width);label={text,width:c.measureText(text).width};this.hudLabels.set(key,label);}return label;
   }
   destroy(){
     if(this.disposed)return;this.disposed=true;this.actors.length=0;

@@ -144,12 +144,14 @@ html.touch-device .touch-controls button:is(.pressed, [aria-pressed=true], :acti
   }
   html.game-fullscreen.touch-device .touch-controls :is(.touch-directions, .touch-attacks, button) { pointer-events: auto; }
   html.game-fullscreen.touch-device .battle-hud {
-    inset: 4px 8px auto;
+    /* Canvas resources stay at the top; the lower HUD sits between the two pads. */
+    inset: auto 120px 4px 156px;
     max-width: 480px;
     margin-inline: auto;
     align-items: flex-start;
   }
   html.game-fullscreen.touch-device .hud-disc { width: clamp(34px, 10svh, 48px); border-width: 2px; }
+  html.game-fullscreen.touch-device .hud-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   html.game-fullscreen.touch-device .hud-damage { font-size: 16px; -webkit-text-stroke-width: 2px; }
 }
 
@@ -177,6 +179,8 @@ html.touch-device .touch-controls button:is(.pressed, [aria-pressed=true], :acti
   html.touch-device .touch-controls .touch-hint { display: none; }
   html.touch-device .touch-directions { grid-column: 1; pointer-events: auto; }
   html.touch-device .touch-attacks { grid-column: 3; pointer-events: auto; }
+  /* The pads already have dedicated lanes outside the arena at this size. */
+  html.game-fullscreen.touch-device .battle-hud { inset-inline: 8px; }
   html.touch-device .battle .hud-disc { width: 40px; border-width: 2px; }
   html.touch-device .battle .hud-damage { font-size: 16px; -webkit-text-stroke: 2px #111; }
   html.touch-device .battle .hud-name, html.touch-device .battle .stock-row { font-size: 9px; }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ArenaEngine} from './engine';
-import {ArenaPresentation,fighterIdentity,fighterResources,starBlinkAlpha,matchStatusText} from './presentation';
+import {ArenaPresentation,fighterIdentity,fighterResources,fitHudLabel,starBlinkAlpha,matchStatusText} from './presentation';
 import {STEP_MS,idleInput} from './model';
 import {platformsAt} from './stage';
 const match=()=>{const e=new ArenaEngine({mode:'versus',characters:['trash','peach'],stocks:3,seed:1});for(const f of e.fighters)f.state='idle';return e;};
@@ -81,6 +81,13 @@ test('identity follows seat even with duplicate skins and keeps team outlines',(
  assert.equal(new Set([0,1,2,3].map(id=>fighterIdentity({id,skin:'red'}).color)).size,4);
  assert.equal(fighterIdentity({id:2}).color,'#58b900');
  assert.equal(fighterIdentity({id:2,skin:'missing'}).color,'#58b900');
+});
+test('resource labels preserve short names and ellipsize wide nicknames within the measured budget',()=>{
+ const measure=(text:string)=>Array.from(text).reduce((n,char)=>n+(/^[A-Za-z0-9 ]$/.test(char)?1:2),0);
+ assert.equal(fitHudLabel('CPU 4',5,measure),'CPU 4');
+ assert.equal(fitHudLabel('蓝队🙂Ace玩家',9,measure),'蓝队🙂A…');
+ assert.equal(fitHudLabel('超长昵称',2,measure),'…');
+ assert.equal(fitHudLabel('超长昵称',1,measure),'');
 });
 test('resource indicators follow real jump and up-special consumption',()=>{
  const e=match(),f=e.fighters[0];e.phase='playing';
