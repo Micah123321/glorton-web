@@ -1,4 +1,5 @@
 import {test,expect,type Page,type Browser,type BrowserContext} from '@playwright/test';
+import {ONLINE_VERSION} from '../src/online-protocol';
 const codeOf=(page:Page)=>page.evaluate(()=>(window as any).__ARENA__.online.client.ticket.code as string);
 async function create(page:Page,name='Alpha'){await page.goto('/');await page.locator('[data-action=online]').click();await page.locator('#online-name').fill(name);await page.locator('[data-online-action=create]').click();await page.waitForFunction(()=>(window as any).__ARENA__?.online.client.connected);return codeOf(page);}
 async function join(page:Page,code:string,name='Bravo'){await page.goto('/?room='+code);await page.locator('#online-name').fill(name);await page.locator('[data-online-action=join]').click();await page.waitForFunction(()=>(window as any).__ARENA__?.online.client.connected);}
@@ -113,4 +114,39 @@ test('remote alternating directions remain smooth at 60ms RTT',async({browser})=
   await b.keyboard.press('KeyJ');await a.waitForFunction(()=>(window as any).__ARENA__.performance().presented.some((f:any)=>f.id===1&&f.action==='punch'&&f.actionMs<100));await a.screenshot({path:'artifacts/online-remote-punch-start.png'});await a.waitForTimeout(700);
   const punch=await a.evaluate(()=>{const w=window as any;cancelAnimationFrame(w.__punchRaf);const frames=w.__punchFrames;return {firstEpoch:frames[0]?.epoch,frames:frames.length,first:Math.min(...frames.map((f:any)=>f.ms)),last:Math.max(...frames.map((f:any)=>f.ms)),duration:frames.length?frames.at(-1).t-frames[0].t:0};});const remoteLatencyMs=punch.firstEpoch-await b.evaluate(()=>(window as any).__punchSent);const measuredRtt=await a.evaluate(()=>(window as any).__ARENA__.online.client.rtt);console.log('REMOTE_PUNCH',JSON.stringify({...punch,remoteLatencyMs,measuredRtt}));expect(remoteLatencyMs).toBeLessThan(Math.min(180,measuredRtt+80));expect(punch.frames).toBeGreaterThanOrEqual(8);expect(punch.first).toBeLessThan(35);expect(punch.last).toBeGreaterThan(130);expect(punch.duration).toBeGreaterThan(110);expect(errors).toEqual([]);
  }finally{for(const c of contexts)await c.close();}
+});
+
+for(const action of ['create','join'] as const)test('navigation cancels pending '+action+' before a room ticket exists',async({page})=>{
+ const errors:string[]=[],sockets:string[]=[];page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});page.on('websocket',socket=>{if(new URL(socket.url()).pathname.startsWith('/api/rooms/'))sockets.push(socket.url());});
+ if(action==='join')await page.setViewportSize({width:390,height:844});
+ let release!:()=>void,seen!:()=>void,handled!:()=>void;
+ const response=new Promise<void>(resolve=>release=resolve),requested=new Promise<void>(resolve=>seen=resolve),finished=new Promise<void>(resolve=>handled=resolve);
+ await page.route('**/api/rooms'+(action==='join'?'/ABCDEFG2/join':''),async route=>{
+  seen();await response;
+  try{await route.fulfill({status:201,json:{code:'ABCDEFG2',memberId:'fixture-seat',token:'fixture-token',version:ONLINE_VERSION}});}finally{handled();}
+ });
+ await page.goto('/');await page.locator('[data-action=online]').click();await page.locator('#online-name').fill('Cancel');
+ if(action==='join')await page.locator('#online-code').fill('ABCDEFG2');
+ await page.locator('[data-online-action='+action+']').click();await requested;
+ expect(await page.evaluate(()=>(window as any).__ARENA__.online.client.ticket)).toBeNull();
+ await page.locator('[data-online-action=home]').click();await expect(page.locator('.main-menu')).toBeVisible();release();await finished;
+ await page.locator('[data-action=online]').click();await expect(page.locator('[data-online-action=create]')).toBeEnabled();
+ expect(await page.evaluate(()=>{const client=(window as any).__ARENA__.online.client;return {ticket:client.ticket,saved:client.saved(),connected:client.connected};})).toEqual({ticket:null,saved:null,connected:false});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);await page.screenshot({path:'artifacts/network-navigation-'+action+'.png',fullPage:true});expect(sockets).toEqual([]);expect(errors).toEqual([]);
+});
+test('navigation to the initial home preserves a saved seat for later resume',async({page})=>{
+ await page.addInitScript(version=>sessionStorage.setItem('glorton-online-seat-v1',JSON.stringify({code:'ABCDEFG2',memberId:'fixture-seat',token:'fixture-token',version})),ONLINE_VERSION);
+ await page.goto('/');await expect(page.locator('.main-menu')).toBeVisible();
+ expect(await page.evaluate(()=>(window as any).__ARENA__.online.client.saved()?.code)).toBe('ABCDEFG2');
+});
+test('navigation isolates an obsolete entry catch from a newer pending request',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));await page.goto('/');
+ // Hold only the transport boundary so the UI's own catch/finally ownership is exercised.
+ await page.evaluate(()=>{const pending:((error:Error)=>void)[]=[];(window as any).__entryFailures=pending;(window as any).__ARENA__.online.client.enter=()=>new Promise((_resolve,reject)=>pending.push(reject));});
+ await page.locator('[data-action=online]').click();await page.locator('#online-name').fill('First');await page.locator('[data-online-action=create]').click();
+ await page.locator('[data-online-action=home]').click();await page.locator('[data-action=online]').click();await expect(page.locator('[data-online-action=create]')).toBeEnabled();
+ await page.locator('[data-online-action=create]').click();await page.evaluate(()=>(window as any).__entryFailures[0](Error('obsolete entry error')));
+ await expect(page.locator('#online-status')).toContainText('正在进入房间…');await expect(page.locator('#online-status')).not.toContainText('obsolete entry error');await expect(page.locator('[data-online-action=create]')).toBeDisabled();
+ await page.evaluate(()=>(window as any).__entryFailures[1](Error('current entry error')));await expect(page.locator('#online-status')).toContainText('current entry error');await expect(page.locator('[data-online-action=create]')).toBeEnabled();
+ await page.screenshot({path:'artifacts/network-navigation-stale-catch.png',fullPage:true});expect(errors).toEqual([]);
 });

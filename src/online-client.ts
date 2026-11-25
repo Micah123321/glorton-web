@@ -8,6 +8,7 @@ export class OnlineClient {
  receiveDelayMs=0;
  offset=0;
  private socket:WebSocket|null=null;
+ private entering:AbortController|null=null;
  private retry:ReturnType<typeof setTimeout>|undefined;
  private heartbeat:ReturnType<typeof setInterval>|undefined;
  private stopped=true;
@@ -44,10 +45,18 @@ export class OnlineClient {
  serverNow(){return Date.now()+this.offset;}
  saved():RoomTicket|null {try{const t=JSON.parse(sessionStorage.getItem(STORAGE)??'null');return t?.version===ONLINE_VERSION&&/^[A-Z2-7]{8}$/.test(t.code)&&typeof t.token==='string'&&typeof t.memberId==='string'?t:null;}catch{return null;}}
  async enter(name:string,code?:string,rules:RoomRules=defaultRoomRules()) {
-  const response=await fetch(code?'/api/rooms/'+encodeURIComponent(code)+'/join':'/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,version:ONLINE_VERSION,rules}),signal:AbortSignal.timeout(12000)});
-  const result=await response.json();if(!response.ok)throw Error(result.error??'房间连接失败，请稍后重试。');
-  this.resume(result as RoomTicket);
+  this.cancelEntry();const request=new AbortController();this.entering=request;let ticket:RoomTicket,timedOut=false;
+  const timeout=setTimeout(()=>{timedOut=true;request.abort();},12000);
+  try{
+   const response=await fetch(code?'/api/rooms/'+encodeURIComponent(code)+'/join':'/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,version:ONLINE_VERSION,rules}),signal:request.signal});
+   const result=await response.json();if(this.entering!==request)return;if(timedOut)throw new DOMException('房间连接超时，请稍后重试。','TimeoutError');if(request.signal.aborted)return;
+   if(!response.ok)throw Error(result.error??'房间连接失败，请稍后重试。');
+   ticket=result as RoomTicket;
+  }catch(error){if(this.entering===request){if(timedOut)throw new DOMException('房间连接超时，请稍后重试。','TimeoutError');if(!request.signal.aborted)throw error;}return;}
+  finally{clearTimeout(timeout);if(this.entering===request)this.entering=null;}
+  this.resume(ticket);
  }
+ private cancelEntry(){this.entering?.abort();this.entering=null;}
  resume(ticket:RoomTicket){if(ticket.version!==ONLINE_VERSION)throw Error('游戏版本不同，请刷新后重试。');this.close(false);this.ticket=ticket;this.room=null;this.stopped=false;this.retries=0;this.bestRtt=Infinity;this.receiveDelayMs=0;try{sessionStorage.setItem(STORAGE,JSON.stringify(ticket));}catch{}this.bindControls();this.connect();}
  private connect(){
   if(this.stopped||!this.ticket)return;
@@ -69,5 +78,5 @@ export class OnlineClient {
  }
  send(message:ClientMessage){if(this.socket?.readyState===WebSocket.OPEN){this.socket.send(JSON.stringify(message));return true;}return false;}
  leave(){this.send({type:'leave'});this.close(true);this.room=null;}
- close(forget=false){this.unbindControls();this.stopped=true;clearTimeout(this.retry);clearInterval(this.heartbeat);this.retry=undefined;this.heartbeat=undefined;const socket=this.socket;this.socket=null;socket?.close();this.connected=false;if(forget){this.ticket=null;this.room=null;try{sessionStorage.removeItem(STORAGE);}catch{}}}
+ close(forget=false){this.cancelEntry();this.unbindControls();this.stopped=true;clearTimeout(this.retry);clearInterval(this.heartbeat);this.retry=undefined;this.heartbeat=undefined;const socket=this.socket;this.socket=null;socket?.close();this.connected=false;if(forget){this.ticket=null;this.room=null;try{sessionStorage.removeItem(STORAGE);}catch{}}}
 }

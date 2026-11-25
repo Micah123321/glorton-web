@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ArenaEngine} from '../src/game/engine';
+import {reconcileOnlineEliminations,stockRankingOrder} from '../src/online-ranking';
 import {idleInput,STEP_MS,type ControlInput} from '../src/game/model';
 import {ONLINE_VERSION,defaultRoomRules,type RoomTicket,type RoomState,type ServerMessage} from '../src/online-protocol';
 import {GameRoom,acceptInputs,confirmableFrame,realTimeFrame,randomRoomCode,matchConfig,handleRooms,type RoomStorage,type RoomSocket,type RoomContext,type RoomNamespace} from './rooms';
@@ -186,7 +187,7 @@ test('CPU has no hello credential, old clients fail version checks, and forged i
  const f=fixture();try{
   const host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await cpu(f,a,'add',1);const bot=f.state().members.find(m=>m.cpu)!;
   const forged=new Socket();f.sockets.push(forged);await f.message(forged,{type:'hello',version:ONLINE_VERSION,token:bot.id});assert.equal(forged.closed,true);
-  const outdated=new Socket();f.sockets.push(outdated);await f.message(outdated,{type:'hello',version:'glorton-online-5',token:host.token});assert.equal(outdated.closed,true);assert.equal(f.state().members.find(m=>m.id===host.memberId)?.connected,true);
+  const outdated=new Socket();f.sockets.push(outdated);await f.message(outdated,{type:'hello',version:'glorton-online-6',token:host.token});assert.equal(outdated.closed,true);assert.equal(f.state().members.find(m=>m.id===host.memberId)?.connected,true);
   await f.message(a,{type:'ready',ready:true});await f.message(a,{type:'start'});const match=f.state().match!;await f.message(a,{type:'loaded',matchId:match.id});f.stop();
   await f.message(a,{type:'input',matchId:match.id,seat:1,memberId:bot.id,frames:[{frame:1,input:{right:true}}]});await(f.room as any).advance(match.startAt+100+STEP_MS+.001);
   const frame=a.messages.find(m=>m.type==='frame');assert.ok(frame&&frame.type==='frame'&&frame.inputs[0].right&&!frame.inputs[1].right);assert.equal((f.room as any).pending.has(bot.id),false);
@@ -211,5 +212,130 @@ test('CPU loading ignores only CPU, human reconnect resumes loading, and rematch
   await internal.advance(match.startAt+100+STEP_MS+.001);assert.equal(f.state().phase,'finished');assert.equal(internal.engine.fighters[1].stocks,3);assert.equal(f.state().hostId,guest.memberId);
   const restarted=new GameRoom(f.ctx);await restarted.webSocketMessage(replacement,JSON.stringify({type:'sync',matchId:match.id}));assert.equal((restarted as any).saved.room.phase,'finished');
   await restarted.webSocketMessage(replacement,JSON.stringify({type:'rematch'}));const state=(restarted as any).saved.room as RoomState;assert.equal(state.phase,'lobby');assert.ok(state.members.filter(m=>!m.cpu).every(m=>!m.ready));assert.ok(state.members.find(m=>m.cpu)?.ready);assert.equal(state.members.find(m=>m.cpu)?.aiLevel,11);
+ }finally{f.stop();}
+});
+
+async function timedPlaying(f:ReturnType<typeof fixture>,teams=false){
+ const tickets=[await(await f.create()).json() as RoomTicket,await(await f.join('B')).json() as RoomTicket,await(await f.join('C')).json() as RoomTicket];
+ const sockets=[] as Socket[];for(const ticket of tickets)sockets.push(await f.connect(ticket));
+ await f.message(sockets[0],{type:'rules',rules:{...defaultRoomRules(),rule:'time',timeLimitMs:30000,itemFrequency:0,teams},revision:f.state().revision});
+ for(const socket of sockets)await f.message(socket,{type:'ready',ready:true});await f.message(sockets[0],{type:'start'});
+ for(const socket of sockets)await f.message(socket,{type:'loaded',matchId:f.state().match!.id});f.stop();
+ const internal=f.room as any,start=f.state().match!.startAt;
+ while(internal.engine.phase==='countdown')await internal.advance(start+100+(internal.confirmed+8)*STEP_MS+.001);
+ assert.equal(internal.engine.phase,'playing');return {tickets,sockets,internal,start:start+internal.confirmed*STEP_MS};
+}
+async function restoredResult(f:ReturnType<typeof fixture>,socket:Socket){
+ const restarted=new GameRoom(f.ctx);await restarted.webSocketMessage(socket,JSON.stringify({type:'sync',matchId:f.state().match!.id}));
+ const state=(restarted as any).engine.exportState();assert.equal((restarted as any).saved.room.phase,'finished');return state;
+}
+test('three-player sudden death timeout keeps the engine draw despite natural zero stocks and unequal scores',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  engine.fighters.forEach((fighter,i)=>fighter.score=i<2?1:-1);engine.remainingMs=STEP_MS;
+  await internal.advance(start+100+STEP_MS+.001);assert.deepEqual(engine.suddenDeath?.participants,[0,1]);assert.equal(engine.fighters[2].stocks,0);
+  // A score can diverge during overtime while both finalists survive until its hard deadline.
+  engine.fighters.forEach((fighter,i)=>fighter.score=[1,0,-1][i]);engine.remainingMs=STEP_MS;
+  const replica=new ArenaEngine(engine.config);replica.importState(engine.exportState());replica.step(engine.fighters.map(()=>idleInput()));
+  await internal.advance(start+100+STEP_MS*2+.001);assert.equal(engine.phase,'finished');assert.deepEqual(replica.winners,[]);assert.deepEqual(engine.exportState(),replica.exportState());
+  assert.deepEqual(internal.saved.forfeited,[]);assert.deepEqual((await restoredResult(f,sockets[0])).winners,[]);
+ }finally{f.stop();}
+});
+test('sudden death knockout winner stays authoritative when a lower-scoring side was excluded',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  engine.fighters.forEach((fighter,i)=>fighter.score=i<2?0:-1);engine.remainingMs=STEP_MS;await internal.advance(start+100+STEP_MS+.001);
+  const loser=engine.fighters[0];loser.x=-10000;loser.y=10000;loser.spawnMs=0;loser.invulnerableMs=0;
+  await internal.advance(start+100+STEP_MS*2+.001);assert.equal(engine.phase,'finished');assert.deepEqual(engine.winners,[1]);assert.deepEqual(internal.saved.forfeited,[]);
+  assert.deepEqual((await restoredResult(f,sockets[1])).winners,[1]);
+ }finally{f.stop();}
+});
+test('expired timed score leader stays ineligible, including finished-state recovery',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets,tickets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  engine.fighters.forEach((fighter,i)=>fighter.score=[5,2,1][i]);await f.room.webSocketClose(sockets[0]);internal.saved.members[tickets[0].memberId].disconnectedAt=start-10000;
+  await internal.advance(start+100+STEP_MS+.001);assert.equal(engine.phase,'playing');assert.deepEqual(internal.saved.forfeited,[0]);
+  engine.remainingMs=STEP_MS;await internal.advance(start+100+STEP_MS*2+.001);assert.deepEqual(engine.winners,[1]);assert.deepEqual((await restoredResult(f,sockets[1])).winners,[1]);
+  await f.message(sockets[1],{type:'rematch'});assert.equal(internal.saved.forfeited,undefined);
+ }finally{f.stop();}
+});
+test('expired seats cannot respawn into sudden death and overtime timeout is still a draw',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets,tickets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  await f.room.webSocketClose(sockets[0]);internal.saved.members[tickets[0].memberId].disconnectedAt=start-10000;
+  engine.fighters.forEach(fighter=>fighter.score=0);engine.remainingMs=STEP_MS;await internal.advance(start+100+STEP_MS+.001);
+  assert.ok(engine.suddenDeath);assert.equal(engine.fighters[0].stocks,0);assert.deepEqual(internal.saved.forfeited,[0]);
+  engine.fighters[1].score=1;engine.remainingMs=STEP_MS;await internal.advance(start+100+STEP_MS*2+.001);assert.deepEqual(engine.winners,[]);
+  assert.deepEqual((await restoredResult(f,sockets[1])).winners,[]);
+ }finally{f.stop();}
+});
+test('timed teams retain connected teammates when a score leader forfeits',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets,tickets}=await timedPlaying(f,true),engine=internal.engine as ArenaEngine;
+  engine.fighters.forEach((fighter,i)=>fighter.score=[9,2,1][i]);await f.room.webSocketClose(sockets[0]);internal.saved.members[tickets[0].memberId].disconnectedAt=start-10000;
+  await internal.advance(start+100+STEP_MS+.001);engine.remainingMs=STEP_MS;await internal.advance(start+100+STEP_MS*2+.001);
+  assert.deepEqual(engine.winners,[1]);assert.equal(engine.winningTeam,1);assert.deepEqual((await restoredResult(f,sockets[1])).winners,[1]);
+ }finally{f.stop();}
+});
+
+test('a forfeited score leader leaves tied connected players in sudden death instead of an immediate draw',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets,tickets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  engine.fighters.forEach((fighter,i)=>fighter.score=[9,2,2][i]);await f.room.webSocketClose(sockets[0]);internal.saved.members[tickets[0].memberId].disconnectedAt=start-10000;engine.remainingMs=STEP_MS;
+  await internal.advance(start+100+STEP_MS+.001);assert.equal(engine.phase,'playing');assert.deepEqual(engine.winners,[]);assert.deepEqual(engine.suddenDeath?.participants,[1,2]);assert.equal(engine.fighters[0].stocks,0);
+  engine.remainingMs=STEP_MS;await internal.advance(start+100+STEP_MS*2+.001);assert.equal(engine.phase,'finished');assert.deepEqual(engine.winners,[]);
+ }finally{f.stop();}
+});
+
+test('three-player forfeits retain authoritative order through reconnect, repeated sync and hibernation',async()=>{
+ const f=fixture();try{
+  const tickets=[await(await f.create()).json() as RoomTicket,await(await f.join('B')).json() as RoomTicket,await(await f.join('C')).json() as RoomTicket];
+  const sockets=[] as Socket[];for(const ticket of tickets)sockets.push(await f.connect(ticket));
+  await f.message(sockets[0],{type:'rules',rules:{...defaultRoomRules(),stocks:1,itemFrequency:0},revision:f.state().revision});
+  for(const socket of sockets)await f.message(socket,{type:'ready',ready:true});await f.message(sockets[0],{type:'start'});
+  const match=f.state().match!;for(const socket of sockets)await f.message(socket,{type:'loaded',matchId:match.id});f.stop();
+  const internal=f.room as any,engine=internal.engine as ArenaEngine;
+  engine.phase='playing';engine.countdownMs=0;engine.timeMs=5000;
+  await f.room.webSocketClose(sockets[2]);internal.saved.members[tickets[2].memberId].disconnectedAt=match.startAt-10000;
+  const firstTime=engine.timeMs+STEP_MS;
+  await internal.advance(match.startAt+100+STEP_MS+.001);
+  assert.equal(engine.fighters[2].eliminatedAtMs,firstTime);assert.equal(f.state().phase,'playing');
+  engine.step();assert.equal(engine.fighters[2].eliminatedAtMs,firstTime);
+  await f.room.webSocketClose(sockets[1]);internal.saved.members[tickets[1].memberId].disconnectedAt=match.startAt-10000;
+  const secondTime=5050;await internal.advance(match.startAt+100+2*STEP_MS+.001);
+  assert.ok(secondTime>firstTime);assert.equal(engine.fighters[1].eliminatedAtMs,secondTime);assert.equal(f.state().phase,'finished');
+  const check=(socket:Socket)=>{
+   const snapshot=socket.messages.filter(m=>m.type==='snapshot').at(-1);
+   assert.ok(snapshot&&snapshot.type==='snapshot');assert.equal(snapshot.finished,true);
+   const state=snapshot.state as ReturnType<ArenaEngine['exportState']>;
+   const times=reconcileOnlineEliminations([],[{frame:snapshot.frame,fighters:state.fighters}]);
+   assert.deepEqual(times,[undefined,secondTime,firstTime]);
+   assert.deepEqual(state.fighters.map((f,i)=>({seat:i,order:stockRankingOrder(f.stocks,times[i])})).sort((a,b)=>b.order-a.order).map(row=>row.seat),[0,1,2]);
+  };
+  const reconnect=await f.connect(tickets[2]);check(reconnect);
+  await f.message(reconnect,{type:'sync',matchId:match.id});await f.message(reconnect,{type:'sync',matchId:match.id});check(reconnect);
+  const restarted=new GameRoom(f.ctx),afterRestart=new Socket();f.sockets.push(afterRestart);
+  await restarted.webSocketMessage(afterRestart,JSON.stringify({type:'hello',token:tickets[1].token,version:ONLINE_VERSION}));check(afterRestart);
+ }finally{f.stop();}
+});
+
+test('a next-frame forfeit ranks after a previous-frame natural knockout',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets,tickets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  engine.config.rule='stock';internal.saved.room.rules.rule='stock';engine.fighters.forEach(fighter=>{fighter.stocks=1;fighter.spawnMs=0;fighter.invulnerableMs=0;});
+  Object.assign(engine.fighters[2],{x:engine.bounds.right+100,y:100});await internal.advance(start+100+STEP_MS+.001);
+  const natural=engine.fighters[2].eliminatedAtMs;assert.equal(engine.fighters[2].stocks,0);assert.ok(natural!==undefined);
+  await f.room.webSocketClose(sockets[1]);internal.saved.members[tickets[1].memberId].disconnectedAt=start-10000;await internal.advance(start+100+2*STEP_MS+.001);
+  assert.ok(engine.fighters[1].eliminatedAtMs!>natural!);const times=reconcileOnlineEliminations([],[{frame:internal.confirmed,fighters:engine.fighters}]);
+  assert.deepEqual(engine.fighters.map((fighter,i)=>({i,order:stockRankingOrder(fighter.stocks,times[i])})).sort((a,b)=>b.order-a.order).map(row=>row.i),[0,1,2]);
+ }finally{f.stop();}
+});
+
+test('same-frame forfeit and natural knockout have exactly equal elimination time',async()=>{
+ const f=fixture();try{
+  const {internal,start,sockets,tickets}=await timedPlaying(f),engine=internal.engine as ArenaEngine;
+  engine.config.rule='stock';internal.saved.room.rules.rule='stock';engine.fighters.forEach(fighter=>{fighter.stocks=1;fighter.spawnMs=0;fighter.invulnerableMs=0;});
+  await f.room.webSocketClose(sockets[1]);internal.saved.members[tickets[1].memberId].disconnectedAt=start-10000;Object.assign(engine.fighters[2],{x:engine.bounds.right+100,y:100});
+  await internal.advance(start+100+STEP_MS+.001);assert.equal(engine.fighters[1].eliminatedAtMs,engine.fighters[2].eliminatedAtMs);assert.ok(engine.fighters[1].eliminatedAtMs!==undefined);
  }finally{f.stop();}
 });

@@ -5,6 +5,7 @@ import './online.css';
 import {OnlineClient} from './online-client';
 import {renderOnline} from './online-view';
 import {RollbackSession} from './netcode';
+import {reconcileOnlineEliminations,confirmedRankingHistory,stockRankingOrder,type ConfirmedRankingSnapshot} from './online-ranking';
 import {defaultRoomRules,cleanName,predictionWindow,inputLeadFrames,HISTORY_FRAMES,type MatchStart,type RoomRules,type ServerMessage} from './online-protocol';
 import type {EngineSnapshot} from './game/engine';
 import {loadOriginalScenes,releaseOriginalScenes,originalSceneCacheStats} from './game/original-scenes';
@@ -66,7 +67,7 @@ const onlineConfirmations:{frame:number;inputs:ControlInput[]}[]=[];
 const onlineRelays:{frame:number;seat:number;input:ControlInput}[]=[];
 let onlineRelayEnabled=true,onlineRelayBadSince=0,onlineRelayGoodSince=0;
 let onlineMatch:MatchStart|null=null,net:RollbackSession|null=null,onlineName='',onlineCode='',onlineBusy=false,onlineMessage='',loadingMatch='';
-let onlineFinished=false,lastSyncRequest=0,loadedMatch='';
+let onlineFinished=false,lastSyncRequest=0,loadedMatch='',onlineRequest=0;
 try{onlineName=localStorage.getItem('glorton-online-name')??'';}catch{}
 let viewportObserver:ResizeObserver|null=null;
 function renderSize(){
@@ -81,7 +82,7 @@ let touch!:TouchControls;
 let fullscreen!:GameFullscreen;
 function resetInputs(){input.reset();touch?.reset();}
 let clock=0,accumulator=0,lastHud=0,tutorialStep=0,travel=0,lastKills=0,recordBefore=0;
-let elimination:number[]=[],previousFocus:HTMLElement|null=null;
+let elimination:(number|undefined)[]=[],onlineRankingSnapshotFrame=0,previousFocus:HTMLElement|null=null;
 let opponents=1,boardRequest=0;
 let boardBack:'result'|null=null;
 type EnduranceRun={rules:BoardRules;key:string;token:string|null;state:'opening'|'ready'|'offline'|'sending'|'failed'|'sent';name:string;nameSaving:boolean;nameMessage:string;message:string;kills:number;durationMs:number};
@@ -126,22 +127,22 @@ const thumbUrl=(id:Stage)=>'/original/scenes/'+thumbs[id]+'-0.webp';
 let stageImages:HTMLImageElement[]=[];
 function preloadStageArt(){if(!stageImages.length)stageImages=stages.map(id=>{const img=new Image();img.src=thumbUrl(id);return img;});}
 function stagePreview(id:Stage){return '<img class="stage-geometry" src="'+thumbUrl(id)+'" decoding="sync" alt="'+stageNames[id]+'">';}
-function rules(){return `<div class="rule-fields">${mode==='endurance'?`<strong>${formatSize(opponents)} · 挑战者命数</strong>`:`<fieldset class="rule-toggle"><legend>比赛规则</legend>${(['stock','time'] as const).map(r=>`<button data-rule="${r}" aria-pressed="${rule===r}">${r==='stock'?'命数制':'计时制'}</button>`).join('')}</fieldset>`}${rule==='stock'?`<label>起始命数<input type="number" id="stocks" min="1" max="99" step="1" value="${stocks}"></label>`:`<label>时限（秒）<input type="number" id="time-limit" min="30" max="3600" step="30" value="${timeLimitMs/1000}"></label>`}${mode==='endurance'&&rankedChallenge?'<p class="ranked-rule-note">计分挑战 · 道具频率 3 · 无敌星关闭<br><small>命数越多，折算系数越低；地图和角色不影响系数。</small></p>':'<label>道具频率<select id="item-frequency">'+Array.from({length:6},(_,i)=>opt(i,i===0?'0 · 关闭':i+' · 约 '+[0,20,15,11,8,5][i]+' 秒',settings.itemFrequency)).join('')+'</select></label>'+starOption()}</div>`;}
+function rules(){return `<div class="rule-fields">${mode==='endurance'?`<strong>${formatSize(opponents)} · 挑战者命数</strong>`:`<fieldset class="rule-toggle"><legend>比赛规则</legend>${(['stock','time'] as const).map(r=>`<button data-rule="${r}" aria-pressed="${rule===r}">${r==='stock'?'命数制':'计时制'}</button>`).join('')}</fieldset>`}${rule==='stock'?`<label>起始命数<input type="number" id="stocks" min="1" max="99" step="1" value="${stocks}"></label>`:`<label>时限（秒）<input type="number" id="time-limit" min="30" max="3600" step="30" value="${timeLimitMs/1000}"></label>`}${mode==='endurance'&&rankedChallenge?'<p class="ranked-rule-note">计分挑战 · 道具频率 3 · 无敌星关闭<br><small>1–2命封顶，3命起递减；地图和角色不影响系数。</small></p>':'<label>道具频率<select id="item-frequency">'+Array.from({length:6},(_,i)=>opt(i,i===0?'0 · 关闭':i+' · 约 '+[0,20,15,11,8,5][i]+' 秒',settings.itemFrequency)).join('')+'</select></label>'+starOption()}</div>`;}
 function mapScreen(){return `<section class="setup ink">${header('02 / STAGE SELECT','选择战场','select','返回选人')}<div class="stage-tools"><span>当前战场 · <b>${stageNames[stage]}</b></span>${btn('random-stage','<span aria-hidden="true">⤨</span> 随机地图','practice-button')}</div><div class="stage-grid">${stages.map((s,i)=>`<button class="stage-card stage-${s}" data-stage="${s}" aria-pressed="${s===stage}"><div class="stage-thumb">${stagePreview(s)}<small>0${i+1}</small></div><b>${stageEN[i]}</b><span>${stageNames[s]}</span></button>`).join('')}</div>${rules()}<footer class="step-foot"><span>${active().map(s=>nameOf(s)).join(' / ')} · ${matchTitle()}</span>${btn('start','开打！ ›','primary')}</footer></section>`;}
 
 function hudSeat(id:number){const s=playing.find(p=>p.id===id);return `<div class="fighter-hud ${s?'':'vacant'}" data-seat="${id}" data-team="${s?.team??id}"><div class="hud-disc"><span class="hud-portrait" id="portrait-${id}">${s?portrait(s.character,s.skin):''}</span><strong class="hud-damage" id="damage-${id}">${s?'0%':'–'}</strong></div><span class="hud-name" id="name-${id}">${s?nameOf(s):'OFF'}</span><span class="stock-row" id="stocks-${id}"></span>${s?`<div class="hud-skill" id="down-special-${id}" data-ready="true"><div><b>${DOWN_SPECIALS[s.character].name}</b><span>就绪</span></div><progress max="100" value="100" aria-label="${nameOf(s)} 下招充能"></progress></div><div class="hud-skill hud-super" id="super-special-${id}" data-ready="true" title="${SUPER_SPECIALS[s.character].description}"><div><b>${SUPER_SPECIALS[s.character].name}</b><span>就绪</span></div><progress max="100" value="100" aria-label="${nameOf(s)} 超级技充能"></progress></div>`:'<div class="hud-skill vacant-skill" aria-hidden="true"></div><div class="hud-skill vacant-skill" aria-hidden="true"></div>'}</div>`;}
 function virtualPad(){if(onlineMatch)return touchControlsView(0,'我的角色');const player=playing.find(s=>s.role==='human');return player?touchControlsView(player.id,nameOf(player)):'';}
 function battle(){return `<section class="battle"><header class="battle-bar"><span><b>${stageEN[stages.indexOf(stage)]}</b> / ${matchTitle()}</span><span id="match-clock"></span>${onlineMatch?'<span id="online-network" class="online-network" role="status">正在同步</span>':''}<button type="button" class="icon-button" data-action="fullscreen" aria-label="进入网页全屏" aria-pressed="false" title="在浏览器页面内铺满">全屏</button>${tool('pause','暂停','Ⅱ')}</header><div class="arena-frame"><div id="game-mount" role="application" tabindex="0" aria-label="疯狂小人战斗竞技场"></div><div class="battle-hud">${[0,1,2,3].map(hudSeat).join('')}</div><div id="countdown" class="countdown" aria-live="polite"></div></div>${mode==='tutorial'?'<aside id="tutorial" class="lesson-strip" aria-live="polite"></aside>':''}<footer class="battle-foot"><span>${stageNames[stage]} · ● 空跳 / ◆ 上招</span><div class="battle-combos" id="battle-combos">${battleCombos()}</div><span>${mode==='tutorial'?'TRAINING':mode==='endurance'?'ENDURANCE':rule==='time'?'TIME MATCH':'STOCK MATCH'}</span></footer>${virtualPad()}</section>`;}
 function draw(){app.innerHTML=`<main>${route==='home'?home():route==='select'?selection():route==='map'?mapScreen():route==='online'?onlineScreen():battle()}</main><div id="modal-root"></div>`;}
-function navigate(next:Route){if(next!=='battle'&&next!=='online'&&online.ticket){online.leave();onlineMatch=null;net=null;}if(next!=='battle')fullscreen?.leave();viewportObserver?.disconnect();viewportObserver=null;if(game){game.destroy(true);game=null;}if(next!=='battle'){releaseOriginalAssets();releaseOriginalScenes();loadedMatch='';loadingMatch='';}hud=null;engine=null;resetInputs();capture=null;modal=null;route=next;run=null;
+function navigate(next:Route){if(next!=='battle'&&next!=='online'){onlineRequest++;if(online.ticket||onlineBusy)online.leave();onlineBusy=false;onlineMatch=null;net=null;}if(next!=='battle')fullscreen?.leave();viewportObserver?.disconnect();viewportObserver=null;if(game){game.destroy(true);game=null;}if(next!=='battle'){releaseOriginalAssets();releaseOriginalScenes();loadedMatch='';loadingMatch='';}hud=null;engine=null;resetInputs();capture=null;modal=null;route=next;run=null;
  if(next==='battle'){playing=active().map(s=>({...s}));if(mode==='endurance')randomizeChallengers();}
  audio.setScene(next==='battle'?stage:'menu');draw();syncDisplayMode();if(next==='battle'){mountGame();}window.scrollTo(0,0);}
 function mountGame(){const config:MatchConfig=onlineMatch?.config??{mode,stage,characters:playing.map(s=>s.character),ai:playing.map(s=>s.role==='cpu'),aiLevels:playing.map(s=>s.level),skins:playing.map(s=>s.skin),teams:playing.map(s=>s.team),rule:mode==='tutorial'?'time':rule,stocks,timeLimitMs:mode==='tutorial'?0:timeLimitMs,itemFrequency:mode==='tutorial'?0:currentRules().itemFrequency,starItems:currentRules().starItems,seed:Math.floor(Math.random()*0x7fffffff)};
- engine=new ArenaEngine(config);net=onlineMatch?new RollbackSession(engine,onlineMatch.players.findIndex(p=>p.id===online.ticket?.memberId)):null;elimination=[];clock=performance.now();accumulator=0;lastHud=0;tutorialStep=0;lessonPart=false;travel=0;lastKills=0;recordBefore=0;if(mode==='endurance'){const rules=currentRules(),key=boardKey(rules);pointsBefore=localBestPoints;recordBefore=settings.enduranceRecords[key]??0;run={rules,key,token:null,state:'opening',name:'',nameSaving:false,nameMessage:'',message:'',kills:0,durationMs:0};if(rankedChallenge)void registerRun(run,playing[0].character);else run.state='offline';}
+ engine=new ArenaEngine(config);net=onlineMatch?new RollbackSession(engine,onlineMatch.players.findIndex(p=>p.id===online.ticket?.memberId)):null;elimination=[];onlineRankingSnapshotFrame=0;clock=performance.now();accumulator=0;lastHud=0;tutorialStep=0;lessonPart=false;travel=0;lastKills=0;recordBefore=0;if(mode==='endurance'){const rules=currentRules(),key=boardKey(rules);pointsBefore=localBestPoints;recordBefore=settings.enduranceRecords[key]??0;run={rules,key,token:null,state:'opening',name:'',nameSaving:false,nameMessage:'',message:'',kills:0,durationMs:0};if(rankedChallenge)void registerRun(run,playing[0].character);else run.state='offline';}
  const {width,height}=renderSize();const scene=new ArenaScene(engine,advance,onlineMatch?onlineMatch.players.map(p=>p.name):playing.map(nameOf),settings,()=>touch.available);game=new CanvasHost(scene,byId('game-mount')!,width,height,()=>settings.frameLimit??0);viewportObserver=new ResizeObserver(()=>resizeGame());viewportObserver.observe(byId('game-mount')!);cacheHud();updateHud();drawLesson();}
 const lessons=[['move','移动'],['jump','跳跃'],['double','二段跳'],['punch','普通攻击'],['ranged','远程攻击'],['down','下招'],['super','终极技'],['shield','举盾'],['dodge','闪避'],['recover','上特殊回场'],['drop','平台下穿'],['item','拾取与投掷'],['backThrow','背摔'],['ko','击飞对手']] as const;
 type Lesson=typeof lessons[number][0];
-let lessonPart=false;
+let lessonPart=false,recoveryFromLowPlatform=false;
 function drawLesson(){
  const el=byId('tutorial');if(!el)return;const current=lessons[tutorialStep];el.dataset.step=String(tutorialStep);
  if(!current){el.dataset.lesson='complete';el.innerHTML='<strong>训练完成！</strong><span>所有动作均已掌握。</span>';return;}
@@ -155,7 +156,7 @@ function drawLesson(){
 }
 function prepareLesson(){
  const e=engine,id=lessons[tutorialStep]?.[0];if(!e||e.config.mode!=='tutorial'||!id)return;
- e.resetTutorial();e.tutorialStep=tutorialStep;travel=0;lessonPart=false;resetInputs();
+ e.resetTutorial();e.tutorialStep=tutorialStep;travel=0;lessonPart=false;recoveryFromLowPlatform=id==='recover';resetInputs();
  const [f,target]=e.fighters,platform=(name:string)=>e.platforms.find(p=>p.id===name)!;
  const roof=platform('roof'),middle=roof.x+roof.width/2;
  function place(who:Fighter,p:typeof roof,x:number,facing:1|-1){Object.assign(who,{x,y:p.y,facing,platformId:p.id,grounded:true,state:'idle',spawnMs:0,invulnerableMs:0});}
@@ -180,10 +181,10 @@ function checkLesson(f:Fighter,ctrl:ControlInput,events:CombatEvent[],oldX:numbe
   case 'down':ok=f.action==='downSpecial'&&f.downSpecialCooldownMs>oldDownCooldown;break;case 'super':ok=event('superCast');break;
   case 'shield':ok=f.state==='shield';break;case 'dodge':ok=f.state==='dodge';break;
   case 'recover':{
-   const roof=e.platforms.find(p=>p.id==='roof')!;
-   if(!lessonPart&&f.action==='upSpecial'&&oldX<roof.x&&f.y>roof.y){lessonPart=true;drawLesson();}
+   if(!lessonPart&&f.grounded&&f.platformId!=='left')recoveryFromLowPlatform=false;
+   if(!lessonPart&&recoveryFromLowPlatform&&f.action==='upSpecial'){lessonPart=true;drawLesson();}
    ok=lessonPart&&f.grounded&&f.platformId==='roof';
-   if(lessonPart&&f.grounded&&f.platformId==='left'&&f.action==='none'){lessonPart=false;drawLesson();}break;
+   if(f.grounded&&f.platformId==='left'&&f.action==='none'){recoveryFromLowPlatform=true;if(lessonPart){lessonPart=false;drawLesson();}}break;
   }
   case 'drop':ok=oldPlatform==='upper'&&ctrl.down&&f.dropMs>0&&!f.grounded;break;
   case 'item':if(!lessonPart&&event('pickup')&&f.heldItem==='grenade'){lessonPart=true;drawLesson();}ok=lessonPart&&event('throw')&&!f.heldItem;break;
@@ -246,11 +247,11 @@ function updateHud(){if(!engine||!hud)return;const e=engine;
  setText(hud.countdown,e.phase==='countdown'?String(Math.max(1,Math.ceil(e.countdownMs/1000))):e.phase==='playing'&&e.timeMs<500?'GO!':'');
  setText(hud.clock,mode==='endurance'?'Lv. '+(e.enduranceLevel??1)+' · '+(e.enduranceKills??e.fighters[0].kills)+' KO':mode==='tutorial'?'TRAINING':rule==='time'?fmt(e.remainingMs??(timeLimitMs-e.timeMs)):stocks+' STOCK');
 }
-function controls(){return `<small>CONTROLS / SOUND</small><h2>操作设置</h2><label class="volume-row">输入方式<select id="input-mode" aria-describedby="input-mode-help">${opt('modern','现代即时输入',settings.inputMode)}${opt('classic','经典组合输入',settings.inputMode)}</select></label><p id="input-mode-help"><small>${settings.inputMode==='modern'?'跳跃、快落按下即响应；使用独立上招、下招和终极技键，方向＋攻击只发普通攻击。':'保留方向＋攻击组合键；上方向预留 50ms、下方向预留 100ms，独立招式键同样可用。'} 终极技按左右选方向，未按方向则朝当前方向。</small></p><div class="presets">${btn('preset-classic','恢复默认键位')}${btn('preset-laptop','双人 · 无小键盘')}</div><table class="controls-table"><thead><tr><th>动作</th>${[1,2,3,4].map(i=>`<th>P${i}</th>`).join('')}</tr></thead><tbody>${ACTIONS.map(a=>`<tr><th scope="row">${ACTION_NAMES[a]}</th>${settings.bindings.map((b,i)=>`<td><button class="key-edit" data-bind-player="${i}" data-bind-action="${a}" aria-label="P${i+1} ${ACTION_NAMES[a]}" aria-pressed="${capture?.player===i&&capture.action===a}">${capture?.player===i&&capture.action===a?'按键…':keyLabel(b[a])}</button></td>`).join('')}</tr>`).join('')}${settings.inputMode==='classic'?(['down','up'] as const).map(dir=>`<tr class="combo-row"><th scope="row">${dir==='down'?'经典下招':'经典上招'}</th>${settings.bindings.map(b=>`<td>${keyLabel(b[dir])} + ${keyLabel(b.special)}</td>`).join('')}</tr>`).join('')+`<tr class="combo-row"><th scope="row">经典终极技</th>${settings.bindings.map(b=>`<td>${keyLabel(b.down)} + (${keyLabel(b.left)} / ${keyLabel(b.right)}) + ${keyLabel(b.special)}</td>`).join('')}</tr>`:''}</tbody></table><p id="binding-message" role="status">${capture?'按 Esc 取消。':'点击键位修改；四位玩家的全部按键均须互不重复。'}</p>${(['volume','music-volume'] as const).map((id,i)=>{const value=Math.round((i?settings.musicVolume:settings.volume)*100);return `<label class="volume-row">${i?'背景音乐':'音效音量'}<input id="${id}" type="range" min="0" max="100" value="${value}"><output id="${id}-value">${value}%</output></label>`;}).join('')}`;}
+function controls(){return `<small>CONTROLS / SOUND</small><h2>操作设置</h2><label class="volume-row">输入方式<select id="input-mode" aria-describedby="input-mode-help">${opt('modern','现代即时输入',settings.inputMode)}${opt('classic','经典组合输入',settings.inputMode)}</select></label><p id="input-mode-help"><small>${settings.inputMode==='modern'?'跳跃、快落按下即响应；地面同时按上方向＋拳可出上勾拳，单按上方向立即跳跃；空中上方向＋拳保留跳跃并出空中拳；方向＋远程仍是普通远程，上招、下招和终极技使用独立键。':'保留方向＋攻击组合键；上方向预留 50ms、下方向预留 100ms，独立招式键同样可用。'} 终极技按左右选方向，未按方向则朝当前方向。</small></p><div class="presets">${btn('preset-classic','恢复默认键位')}${btn('preset-laptop','双人 · 无小键盘')}</div><table class="controls-table"><thead><tr><th>动作</th>${[1,2,3,4].map(i=>`<th>P${i}</th>`).join('')}</tr></thead><tbody>${ACTIONS.map(a=>`<tr><th scope="row">${ACTION_NAMES[a]}</th>${settings.bindings.map((b,i)=>`<td><button class="key-edit" data-bind-player="${i}" data-bind-action="${a}" aria-label="P${i+1} ${ACTION_NAMES[a]}" aria-pressed="${capture?.player===i&&capture.action===a}">${capture?.player===i&&capture.action===a?'按键…':keyLabel(b[a])}</button></td>`).join('')}</tr>`).join('')}${settings.inputMode==='classic'?(['down','up'] as const).map(dir=>`<tr class="combo-row"><th scope="row">${dir==='down'?'经典下招':'经典上招'}</th>${settings.bindings.map(b=>`<td>${keyLabel(b[dir])} + ${keyLabel(b.special)}</td>`).join('')}</tr>`).join('')+`<tr class="combo-row"><th scope="row">经典终极技</th>${settings.bindings.map(b=>`<td>${keyLabel(b.down)} + (${keyLabel(b.left)} / ${keyLabel(b.right)}) + ${keyLabel(b.special)}</td>`).join('')}</tr>`:''}</tbody></table><p id="binding-message" role="status">${capture?'按 Esc 取消。':'点击键位修改；四位玩家的全部按键均须互不重复。'}</p>${(['volume','music-volume'] as const).map((id,i)=>{const value=Math.round((i?settings.musicVolume:settings.volume)*100);return `<label class="volume-row">${i?'背景音乐':'音效音量'}<input id="${id}" type="range" min="0" max="100" value="${value}"><output id="${id}-value">${value}%</output></label>`;}).join('')}`;}
 function result(){if(!engine)return '';const e=engine,w=e.winner,winner=w==null?null:playing[w];const endurance=mode==='endurance',kills=e.enduranceKills??e.fighters[0].kills;
  const teamWin=winner&&playing.filter(s=>s.team===winner.team).length>1;
  const headline=onlineMatch?(winner?nameOf(winner)+' 获胜！':'平局！'):endurance?(rankedChallenge?(validScore(kills,Math.max(1,Math.round(e.timeMs)))?`${compositeScore(kills,Math.max(1,Math.round(e.timeMs)),run?.rules??currentRules()).toLocaleString('zh-CN')} 分`:'挑战完成'):`${kills} 击落！`):!winner?'平局！':teamWin?`${colorNames[winner.team]}队获胜！`:stage==='rooftop'&&winner.role==='human'?`玩家${numNames[winner.id]}，拿下屋顶！`:`${nameOf(winner)} 获胜！`;
- const rows=e.fighters.map((f,i)=>({f,s:playing[i],points:(f as Fighter&{score?:number}).score??f.kills-f.deaths,order:elimination[i]??Infinity}));
+ const rows=e.fighters.map((f,i)=>({f,s:playing[i],points:(f as Fighter&{score?:number}).score??f.kills-f.deaths,order:stockRankingOrder(f.stocks,elimination[i])}));
  const ranking=(r:typeof rows[number])=>rule==='time'?r.points:r.order;rows.sort((a,b)=>ranking(a)===ranking(b)?a.s.id-b.s.id:ranking(a)>ranking(b)?-1:1);let rank=0;
  return `<small>GAME SET!</small><h2>${headline}</h2>${endurance?enduranceResultDetails(e,kills):`<table class="result-table"><thead><tr><th>排名</th><th>选手</th><th>击落</th><th>出界</th><th>${rule==='time'?'积分':'余命'}</th></tr></thead><tbody>${rows.map((r,i)=>{if(i===0||ranking(r)!==ranking(rows[i-1]))rank=i+1;return `<tr data-rank="${rank}" data-player="${r.s.id}"><th>${rank}</th><td>${nameOf(r.s)} · ${names[r.f.character]}</td><td>${r.f.kills}</td><td>${r.f.deaths}</td><td>${rule==='time'?r.points:r.f.stocks}</td></tr>`;}).join('')}</tbody></table>`}<div class="modal-actions">${onlineMatch?btn('online-lobby',online.room?.hostId===online.ticket?.memberId?'返回房间 · 再来一局':'返回房间','primary')+btn('home','退出房间'):btn('restart',endurance?'再来一局 · '+formatSize(opponents):'再来一局','primary')+(endurance?btn('leaderboard','排行榜'):'')+btn('select','返回选人')+btn('home','主菜单')}</div>`;}
 function enduranceResultDetails(e:ArenaEngine,kills:number){
@@ -336,7 +337,7 @@ app.addEventListener('drop',e=>{const c=(e.target as Element).closest<HTMLElemen
 function onlineScreen(){return renderOnline({ticket:online.ticket,room:online.room,name:onlineName,code:onlineCode,busy:onlineBusy,message:onlineMessage,connected:online.connected});}
 function redrawOnline(){if(route!=='online')return;const focused=document.activeElement as HTMLInputElement|null;const id=focused?.id,start=focused?.selectionStart,end=focused?.selectionEnd;draw();if(id){const next=byId(id) as HTMLInputElement|null;next?.focus();if(next&&(next.type==='text'||next.tagName==='TEXTAREA')&&start!=null)next.setSelectionRange(start,end??start);}}
 function enterOnline(){onlineMatch=null;net=null;onlineMessage='';navigate('online');const saved=online.saved();if(!online.ticket&&saved&&(!onlineCode||onlineCode===saved.code))online.resume(saved);}
-async function joinOnline(create:boolean){if(onlineBusy)return;const name=cleanName((byId('online-name') as HTMLInputElement|null)?.value??onlineName);onlineCode=((byId('online-code') as HTMLInputElement|null)?.value??onlineCode).trim().toUpperCase();if(!name){onlineMessage='请输入 1 至 16 个可见字符作为昵称。';redrawOnline();return;}if(!create&&!/^[A-Z2-9]{8}$/.test(onlineCode)){onlineMessage='请输入 8 位房间码。';redrawOnline();return;}onlineName=name;try{localStorage.setItem('glorton-online-name',name);}catch{}onlineBusy=true;onlineMessage='正在进入房间…';redrawOnline();try{await online.enter(name,create?undefined:onlineCode);}catch(error){onlineMessage=error instanceof Error?error.message:'连接失败，请重试。';}finally{onlineBusy=false;redrawOnline();}}
+async function joinOnline(create:boolean){if(onlineBusy)return;const name=cleanName((byId('online-name') as HTMLInputElement|null)?.value??onlineName);onlineCode=((byId('online-code') as HTMLInputElement|null)?.value??onlineCode).trim().toUpperCase();if(!name){onlineMessage='请输入 1 至 16 个可见字符作为昵称。';redrawOnline();return;}if(!create&&!/^[A-Z2-9]{8}$/.test(onlineCode)){onlineMessage='请输入 8 位房间码。';redrawOnline();return;}onlineName=name;try{localStorage.setItem('glorton-online-name',name);}catch{}const request=++onlineRequest;onlineBusy=true;onlineMessage='正在进入房间…';redrawOnline();try{await online.enter(name,create?undefined:onlineCode);}catch(error){if(request===onlineRequest&&route==='online')onlineMessage=error instanceof Error?error.message:'连接失败，请重试。';}finally{if(request===onlineRequest){onlineBusy=false;redrawOnline();}}}
 async function prepareOnline(match:MatchStart){if(loadedMatch===match.id){online.send({type:'loaded',matchId:match.id});return;}if(loadingMatch===match.id)return;loadingMatch=match.id;try{
  await Promise.all([loadOriginalAssets(match.config.characters.map((character,i)=>({character,skin:match.config.skins?.[i]})),false,!!match.config.starItems),loadOriginalScenes(match.config.stage)]);
  if(loadingMatch!==match.id)return;loadedMatch=match.id;loadingMatch='';if(online.room?.phase==='loading'&&online.room.match?.id===match.id)online.send({type:'loaded',matchId:match.id});
@@ -357,17 +358,26 @@ function handleOnline(message:ServerMessage){
  if(message.type==='snapshot'){
   flushOnlineConfirmations();
   const scene=currentScene();if(scene)scene.reconcileOnline(()=>net!.applySnapshot(message.frame,message.state as EngineSnapshot));else net.applySnapshot(message.frame,message.state as EngineSnapshot);
+  refreshOnlineRanking({frame:message.frame,fighters:(message.state as EngineSnapshot).fighters});
   if(message.finished){onlineFinished=true;updateHud();if(modal!=='result')openModal('result');}
  }
 }
 online.onMessage=handleOnline;online.onStatus=message=>{onlineMessage=message;if(onlineMatch&&!online.ticket){onlineMatch=null;net=null;navigate('online');}redrawOnline();};
+function refreshOnlineRanking(snapshot?:ConfirmedRankingSnapshot){
+ if(!net||rule!=='stock')return;
+ const states:ConfirmedRankingSnapshot[]=[];
+ if(snapshot&&snapshot.frame>=onlineRankingSnapshotFrame){onlineRankingSnapshotFrame=snapshot.frame;states.push(snapshot);}
+ // Visual history may include peer relays; only the server-confirmed frontier counts.
+ states.push(...confirmedRankingHistory(net,onlineRankingSnapshotFrame,HISTORY_FRAMES));
+ elimination=reconcileOnlineEliminations(elimination,states);
+}
 function flushOnlineConfirmations(){
  if(!net||(!onlineConfirmations.length&&!onlineRelays.length))return;
  const batch=onlineConfirmations.splice(0),pendingRelays=onlineRelays.splice(0),scene=currentScene();
  // Under heavy scheduling delay, spend the frame budget on local input rather than speculative replay.
  const relays=onlineRelayEnabled?pendingRelays:[];
  if(scene)scene.reconcileOnline(()=>net!.confirmBatch(batch,relays));else net.confirmBatch(batch,relays);
- if(net.needsSync)requestOnlineSync();
+ refreshOnlineRanking();if(net.needsSync)requestOnlineSync();
 }
 function advanceOnline(){
  if(pixelDensity!==window.devicePixelRatio)pixelDensityChanged();if(!engine||!net||!onlineMatch)return;

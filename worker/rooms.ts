@@ -8,7 +8,7 @@ export interface RoomStorage {get<T>(key:string):Promise<T|undefined>;put(key:st
 export interface RoomContext {storage:RoomStorage;blockConcurrencyWhile<T>(fn:()=>Promise<T>):Promise<T>;acceptWebSocket(socket:RoomSocket):void;getWebSockets():RoomSocket[]}
 interface Attachment {relayEnabled?:boolean;closed?:boolean;memberId?:string;generation?:number;opened:number;window:number;count:number;controlWindow:number;controlCount:number}
 interface PrivateMember {token:string;generation:number;disconnectedAt:number|null;window:number;count:number}
-interface SavedRoom {room:RoomState;members:Record<string,PrivateMember>;emptySince:number|null;loadingUntil:number;finalState?:ReturnType<ArenaEngine['exportState']>;finalFrame?:number}
+interface SavedRoom {room:RoomState;members:Record<string,PrivateMember>;emptySince:number|null;loadingUntil:number;forfeited?:number[];finalState?:ReturnType<ArenaEngine['exportState']>;finalFrame?:number}
 const DISCONNECT_MS=10000, EMPTY_MS=300000, LOADING_MS=30000, MAX_BYTES=8192;
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 class RoomError extends Error {constructor(public status:number,message:string){super(message);}}
@@ -93,7 +93,7 @@ export class GameRoom {
  private current(ws:RoomSocket):RoomMember|undefined {const a=this.attachment(ws),s=a.memberId&&this.saved?.members[a.memberId];if(a.closed||!s||a.generation!==s.generation)return;return this.saved?.room.members.find(m=>m.id===a.memberId&&m.connected);}
  private broadcastRoom(){if(this.saved)this.broadcast({type:'room',room:this.saved.room,serverTime:Date.now()});}
  private stopTimer(){if(this.timer!==null)clearInterval(this.timer);this.timer=null;}
- private resetLobby(message?:string){if(!this.saved)return;this.stopTimer();this.engine=null;this.pending.clear();this.loaded.clear();this.confirmed=0;this.saved.loadingUntil=0;delete this.saved.finalState;delete this.saved.finalFrame;const room=this.saved.room;room.phase='lobby';room.match=null;room.message=message;for(const p of room.members)p.ready=p.cpu===true;room.revision++;this.migrateHost();}
+ private resetLobby(message?:string){if(!this.saved)return;this.stopTimer();this.engine=null;this.pending.clear();this.loaded.clear();this.confirmed=0;this.saved.loadingUntil=0;delete this.saved.forfeited;delete this.saved.finalState;delete this.saved.finalFrame;const room=this.saved.room;room.phase='lobby';room.match=null;room.message=message;for(const p of room.members)p.ready=p.cpu===true;room.revision++;this.migrateHost();}
  private migrateHost(){if(!this.saved)return;const r=this.saved.room;if(r.phase==='playing'||r.phase==='loading')return;const humans=r.members.filter(m=>!m.cpu).sort((a,b)=>a.seat-b.seat);if(!humans.some(m=>m.id===r.hostId&&m.connected))r.hostId=(humans.find(m=>m.connected)??humans[0])?.id??'';}
  private async persist(){if(!this.saved)return;if(this.saved.room.phase==='finished'&&this.engine){this.saved.finalState=this.engine.exportState();this.saved.finalFrame=this.confirmed;}const now=Date.now();if(this.saved.room.members.some(m=>!m.cpu&&m.connected))this.saved.emptySince=null;else this.saved.emptySince??=now;await this.ctx.storage.put('room',this.saved);await this.scheduleAlarm();}
  private async scheduleAlarm(){if(!this.saved)return;const deadlines:number[]=[];const s=this.saved;
@@ -218,7 +218,7 @@ export class GameRoom {
  }
  private async beginLoadedMatch():Promise<boolean>{
   const s=this.saved,r=s?.room;if(!s||!r?.match||r.phase!=='loading'||!r.members.every(m=>m.cpu||m.connected&&this.loaded.has(m.id)))return false;
-  this.engine=new ArenaEngine(r.match.config);r.match.startAt=Date.now()+1000;r.phase='playing';s.loadingUntil=0;this.confirmed=0;this.pending=new Map(r.match.players.filter(m=>!m.cpu).map(m=>[m.id,new Map()]));r.revision++;
+  this.engine=new ArenaEngine(r.match.config);r.match.startAt=Date.now()+1000;r.phase='playing';s.loadingUntil=0;s.forfeited=[];this.confirmed=0;this.pending=new Map(r.match.players.filter(m=>!m.cpu).map(m=>[m.id,new Map()]));r.revision++;
   await this.persist();this.broadcastRoom();this.broadcast({type:'start',match:r.match,serverTime:Date.now()});this.snapshot();this.startTimer();return true;
  }
  private startTimer(){this.stopTimer();this.timer=setInterval(()=>{if(this.ticking)return;this.ticking=true;void this.exclusive(()=>this.advance(Date.now())).catch(async()=>{this.resetLobby('本局连接异常，已返回房间，请重新准备。');await this.persist();this.broadcastRoom();}).finally(()=>{this.ticking=false;});},16);}
@@ -228,24 +228,27 @@ export class GameRoom {
   const target=Math.min(confirmableFrame(r.match.startAt,now),this.confirmed+8);
   while(this.confirmed<target&&r.phase==='playing'){
    // Apply disconnect expiry at a simulation boundary, then publish a correcting snapshot.
-   const frame=this.confirmed+1,frameTime=r.match.startAt+frame*STEP_MS;let eliminated=false;
+   const frame=this.confirmed+1,frameTime=r.match.startAt+frame*STEP_MS,forfeited=s.forfeited??=[];let eliminated=false;
+   const eliminate=(index:number)=>{const f=engine.fighters[index];if(f.stocks<=0)return;f.stocks=0;const nextTime=engine.timeMs+STEP_MS;f.eliminatedAtMs=Math.abs(nextTime-Math.round(nextTime))<1e-7?Math.round(nextTime):nextTime;f.state='eliminated';f.action='none';f.vx=f.vy=f.spawnMs=f.invulnerableMs=0;f.targetId=null;eliminated=true;};
    const inputs=r.match.players.map((player,index)=>{
     // CPU decisions are generated by the seeded engine, never by a socket.
     if(player.cpu)return idleInput();
     const secret=s.members[player.id],member=r.members.find(m=>m.id===player.id),pending=this.pending.get(player.id)!;
     const input=member?.connected?pending.get(frame)??idleInput():idleInput();pending.delete(frame);
-    if(secret?.disconnectedAt!==null&&secret?.disconnectedAt!==undefined&&frameTime>=secret.disconnectedAt+DISCONNECT_MS&&engine.fighters[index].stocks>0){const f=engine.fighters[index];f.stocks=0;f.state='eliminated';f.action='none';f.vx=f.vy=f.spawnMs=f.invulnerableMs=0;f.targetId=null;eliminated=true;}
+    if(secret?.disconnectedAt!==null&&secret?.disconnectedAt!==undefined&&frameTime>=secret.disconnectedAt+DISCONNECT_MS&&engine.fighters[index].stocks>0){if(!forfeited.includes(index))forfeited.push(index);eliminate(index);}
     return input;
    });
    engine.events.length=0;engine.step(inputs);this.confirmed=frame;
+   // Sudden death respawns its participants; an expired seat must stay forfeited.
+   for(const index of forfeited)eliminate(index);
    if(eliminated&&engine.phase!=='finished'){
     const alive=engine.fighters.filter(f=>f.stocks>0),sides=new Set(alive.map(f=>r.rules.teams?f.team:f.id));
     if(sides.size<=1){engine.phase='finished';engine.winners=alive.map(f=>f.id);engine.winner=engine.winners[0]??null;engine.winningTeam=alive[0]?.team??null;engine.events.push({kind:'win',...(engine.winner===null?{}:{player:engine.winner})});}
    }
    // A timed score leader who forfeited is ineligible for the final result.
-   if(engine.phase==='finished'&&r.rules.rule==='time'&&engine.fighters.some(f=>f.stocks===0)){
+   if(engine.phase==='finished'&&r.rules.rule==='time'&&!engine.suddenDeath&&forfeited.length){
     const sides=new Map<number,{score:number;players:number[]}>();
-    for(const f of engine.fighters.filter(f=>f.stocks>0)){const key=r.rules.teams?f.team!:f.id,side=sides.get(key)??{score:0,players:[]};side.score+=f.score??0;side.players.push(f.id);sides.set(key,side);}
+    for(const f of engine.fighters.filter(f=>!forfeited.includes(f.id))){const key=r.rules.teams?f.team!:f.id,side=sides.get(key)??{score:0,players:[]};side.score+=f.score??0;side.players.push(f.id);sides.set(key,side);}
     const ranked=[...sides.values()].sort((a,b)=>b.score-a.score);engine.winners=ranked.length>1&&ranked[0].score===ranked[1].score?[]:ranked[0]?.players??[];engine.winner=engine.winners[0]??null;engine.winningTeam=engine.winner===null?null:engine.fighters[engine.winner].team??null;
    }
    this.broadcast({type:'frame',matchId:r.match.id,frame,inputs,serverTime:now});
