@@ -13,9 +13,6 @@
     "db:local": "node scripts/wrangler.mjs d1 migrations apply glorton-leaderboard --local --persist-to .local/state",
     "deploy": "npm run build && node scripts/wrangler.mjs deploy"
   },
-  "dependencies": {
-    "phaser": "^3.90.0"
-  },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "@ruffle-rs/ruffle": "latest",

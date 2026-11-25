@@ -5,9 +5,16 @@ test ! -e /home
 test ! -e /etc/resolv.conf
 mkdir -p /work/artifacts /tmp/home
 node scripts/source-manifest.mjs
+if [ "${1:-all}" = jitter-baseline ] || [ "${1:-all}" = jitter-after ]; then node --import tsx scripts/measure-ai-navigation.ts; exit 0; fi
 
 node node_modules/typescript/bin/tsc --noEmit
-node --import tsx --test src/game/*.test.ts src/input.test.ts
+if [ "${1:-all}" = jitter-final ] || [ "${1:-all}" = jitter-check ]; then
+ node --import tsx --test src/game/ai-navigation.test.ts src/game/engine.test.ts src/game/stage.test.ts src/input.test.ts
+ node --import tsx scripts/measure-ai-navigation.ts
+ if [ "${1:-all}" = jitter-check ]; then exit 0; fi
+else
+ node --import tsx --test src/game/*.test.ts src/input.test.ts
+fi
 
 if [ "${1:-all}" = logic ]; then exit 0; fi
 node -e 'require("node:fs").writeFileSync("ai-verification.vite.mjs", "import config from \"./vite.config.ts\"; export default {...config,cacheDir:\"/tmp/glorton-ai-vite\"};")'

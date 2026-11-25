@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+const source='//wsl.localhost/Debian/var/tmp/glorton-online-k7ORfk/project';
+const target=path.resolve('artifacts/relay-working');
+if(fs.existsSync(target))throw Error('Directory exists');
+fs.mkdirSync(target,{recursive:true});
+for(const name of ['src','public','scripts','tests','worker','migrations','package.json','package-lock.json','tsconfig.json','index.html','playwright.config.ts','vite.config.ts','wrangler.jsonc'])fs.cpSync(source+'/'+name,target+'/'+name,{recursive:true});
+for(const file of ['src/netcode.ts','src/game/remote-presentation.ts','src/game/remote-presentation.test.ts'])fs.copyFileSync(file,target+'/'+file);
+fs.mkdirSync(target+'/.verification');fs.copyFileSync('.verification/leaderboard-tool-root.txt',target+'/.verification/leaderboard-tool-root.txt');
+console.log(target);

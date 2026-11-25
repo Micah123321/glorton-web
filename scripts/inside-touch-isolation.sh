@@ -18,4 +18,4 @@ node node_modules/vite/bin/vite.js preview --configLoader runner --host 127.0.0.
 PREVIEW_PID=$!
 trap 'kill "$WORKER_PID" "$WEB_PID" "$PREVIEW_PID" 2>/dev/null || true' EXIT
 node -e 'let n=0;const check=()=>Promise.all([fetch("http://127.0.0.1:8787/api/leaderboard?opponents=1&stage=rooftop&stocks=3&itemFrequency=3&starItems=false").then(r=>{if(!r.ok)throw Error(r.status)}),fetch("http://127.0.0.1:5173").then(r=>{if(!r.ok)throw Error(r.status)})]).catch(()=>{if(++n>120)process.exit(1);setTimeout(check,250)});check();'
-if [ "${1:-focused}" = touch ]; then node node_modules/@playwright/test/cli.js test touch-controls.spec.ts; else node node_modules/@playwright/test/cli.js test touch-controls.spec.ts browser.spec.ts down-specials.spec.ts full-ui.spec.ts; fi
+if [ "${1:-focused}" = touch ]; then node node_modules/@playwright/test/cli.js test touch-controls.spec.ts fullscreen.spec.ts render-quality.spec.ts smooth-camera.spec.ts; else node node_modules/@playwright/test/cli.js test touch-controls.spec.ts browser.spec.ts down-specials.spec.ts full-ui.spec.ts; fi

@@ -1,0 +1,19 @@
+import {chromium} from '@playwright/test';
+import assert from 'node:assert/strict';
+import {mkdir,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+const url=new URL(process.argv[2]??'https://glorton.mxmicah.workers.dev/');
+if(!['http://127.0.0.1:5173','https://glorton.mxmicah.workers.dev','https://crazyboy.app'].includes(url.origin))throw Error('Unexpected verification origin');
+const output=path.resolve('artifacts/global-board-live',url.hostname==='127.0.0.1'?'local':url.hostname==='crazyboy.app'?'custom-domain':'public');await mkdir(output,{recursive:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.ARENA_BROWSER??'C:/Program Files/Google/Chrome/Application/chrome.exe'});const errors=[],checks=[];
+try{
+ for(const viewport of [{width:2560,height:1440},{width:390,height:844}]){
+  const context=await browser.newContext({viewport,hasTouch:viewport.width===390,isMobile:viewport.width===390});
+  await context.route('**/*',route=>{const request=route.request(),target=new URL(request.url());if(request.method()!=='GET'||target.origin!==url.origin&&target.protocol!=='data:')return route.abort();return route.continue();});
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url());});await page.goto(url.href);const loaded=page.waitForResponse(r=>r.url()===new URL('/api/leaderboard',url).href);await page.locator('[data-action=leaderboard]').click();await page.locator('#board-results[data-state=ready],#board-results[data-state=empty]').waitFor();assert.equal(await page.locator('.board-panel select').count(),0);assert.equal(await page.locator('.global-board h2').innerText(),'综合战力总榜');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.equal(await page.locator('.board-panel').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  const response=await loaded;assert.equal(response.status(),200);const data=await response.json();assert.equal(data.rulesVersion,'global-v1');assert.equal(data.verified,false);assert.ok(data.entries.length<=50);for(let i=0;i<data.entries.length;i++){const e=data.entries[i];assert.equal(e.rank,i+1);assert.equal(e.score,e.breakdown.total);assert.equal(e.rules.itemFrequency,3);assert.equal(e.rules.starItems,false);if(i)assert.ok(data.entries[i-1].score>=e.score);}
+  await page.screenshot({path:path.join(output,'leaderboard-'+viewport.width+'.png'),fullPage:true});if(await page.locator('.gb-row').count()){await page.locator('.gb-row summary').first().click();await page.screenshot({path:path.join(output,'details-'+viewport.width+'.png'),fullPage:true});}
+  await page.locator('.gb-help summary').click();assert.match(await page.locator('.gb-help').innerText(),/1.65/);await page.locator('[data-action=ranked-challenge]').click();assert.equal(await page.locator('[data-action=endurance-ranked]').getAttribute('aria-pressed'),'true');await page.locator('[data-character=strawberry]').click();await page.locator('[data-action=map]').click();assert.equal(await page.locator('#item-frequency').count(),0);await page.locator('.stage-thumb img').evaluateAll(images=>Promise.all(images.map(image=>image.decode())));await page.screenshot({path:path.join(output,'ranked-setup-'+viewport.width+'.png'),fullPage:true});checks.push({viewport,rows:data.entries.length,totalPlayers:data.totalPlayers,noFilters:true,readOnly:true});await context.close();
+ }
+ assert.deepEqual(errors,[]);const result={url:url.href,checks,errors};await writeFile(path.join(output,'results.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify({...result,output}));
+}finally{await browser.close();}
