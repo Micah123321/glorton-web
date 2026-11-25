@@ -49,3 +49,19 @@ for(const action of ['left','right','shield'] as const)test('a very short '+acti
 test('cancelled pointers discard buffered shortcuts and movement without cancelling another finger',()=>{
  const input=new TouchInput();input.press(1,0,'upSpecial',1);input.press(2,0,'left',2);input.press(3,0,'shield',3);input.cancel(1);input.cancel(2);const out=input.sample(16)[0];assert.equal(out.special,false);assert.equal(out.left,false);assert.equal(out.shield,true);input.cancel(3);assert.equal(input.sample(32)[0].shield,false);
 });
+
+for(const facing of [-1,1] as const)test('ultimate shortcut snapshots facing '+facing+' and emits one pulse without movement',()=>{
+ const input=new TouchInput();input.press(1,0,'superSpecial',1,facing);input.release(1,2);const c=input.sample(16)[0];assert.equal(c.special,true);assert.equal(c.specialPressed,true);assert.equal(c.downModifier,true);assert.equal(c.superDirection,facing);assert.equal(c.left,false);assert.equal(c.right,false);assert.equal(c.down,false);assert.equal(c.jump,false);assert.deepEqual(input.sample(32)[0],idleInput());
+});
+for(const direction of ['left','right'] as const)test('ultimate snapshots held '+direction+' before release or direction changes',()=>{
+ const input=new TouchInput();input.press(1,2,direction,1);input.press(2,2,'superSpecial',2,direction==='left'?1:-1);input.release(1,3);input.press(3,2,direction==='left'?'right':'left',4);const c=input.sample(16)[2];assert.equal(c.superDirection,direction==='left'?-1:1);assert.equal(c.specialPressed,true);assert.equal(input.sample(32)[2].special,false);
+});
+test('ultimate hold does not repeat and simultaneous directional holds use facing',()=>{
+ const input=new TouchInput();input.press(1,0,'left',1);input.press(2,0,'right',2);input.press(3,0,'superSpecial',3,-1);assert.equal(input.sample(16)[0].superDirection,-1);assert.equal(input.sample(32)[0].special,false);input.release(3,33);input.press(4,0,'superSpecial',34,1);assert.equal(input.sample(48)[0].superDirection,1);
+});
+test('cancel and reset discard queued ultimate without releasing another finger',()=>{
+ const input=new TouchInput();input.press(1,0,'right',1);input.press(2,0,'superSpecial',2);input.cancel(2);let c=input.sample(16)[0];assert.equal(c.special,false);assert.equal(c.right,true);input.press(3,0,'superSpecial',17);input.reset();assert.deepEqual(input.sample(32)[0],idleInput());
+});
+test('ultimate shortcut preserves its direction when merged with physical movement',()=>{
+ const input=new TouchInput();input.press(1,0,'superSpecial',1,-1);const c=mergeControls({...idleInput(),right:true},input.sample(16)[0]);assert.equal(c.superDirection,-1);assert.equal(c.downModifier,true);assert.equal(c.specialPressed,true);
+});

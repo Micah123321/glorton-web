@@ -1,27 +1,48 @@
 .touch-controls { display: none; }
 
+html.touch-device .battle {
+  display: grid;
+  grid-template: 'bar' auto 'arena' auto 'lesson' auto 'controls' auto 'foot' auto / minmax(0, 1fr);
+}
+html.touch-device .battle > .battle-bar {
+  grid-area: bar;
+  min-height: 36px;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+html.touch-device .battle-bar .icon-button { height: 36px; min-width: 36px; }
+html.touch-device .battle > .arena-frame {
+  grid-area: arena;
+}
+html.touch-device .battle > .lesson-strip {
+  grid-area: lesson;
+  padding: 3px 8px;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+html.touch-device .battle > .battle-foot {
+  grid-area: foot;
+  padding: 1px 8px;
+  font-size: 10px;
+  line-height: 12px;
+}
+html.touch-device .battle-foot .battle-combos { display: none; }
 html.touch-device .battle > .touch-controls {
-  --key: clamp(44px, 10vw, 54px);
+  --key: clamp(44px, 10vw, 46px);
+  grid-area: controls;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
+  gap: 4px 8px;
   align-items: center;
-  padding: 8px max(4px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  padding: 4px 6px 6px;
   border-top: 1px solid #505150;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
-html.touch-device .battle:has(> .touch-controls) {
-  display: grid;
-  grid-template-areas: 'bar' 'arena' 'lesson' 'controls' 'foot';
-  grid-template-columns: minmax(0, 1fr);
-}
-html.touch-device .battle > .battle-bar { grid-area: bar; }
-html.touch-device .battle > .arena-frame { grid-area: arena; align-self: center; }
-html.touch-device .battle > .lesson-strip { grid-area: lesson; }
-html.touch-device .battle > .battle-foot { grid-area: foot; }
-html.touch-device .battle > .touch-controls { grid-area: controls; }
 .touch-controls .touch-hint {
   grid-column: 1 / -1;
   color: #d1d2cd;
@@ -53,7 +74,7 @@ html.touch-device .battle > .touch-controls { grid-area: controls; }
 }
 .touch-attacks {
   grid-template-columns: repeat(2, calc(var(--key) + 6px));
-  grid-template-areas: 'upSpecial special' 'punch punch' 'downSpecial shield';
+  grid-template-areas: 'upSpecial special' 'punch superSpecial' 'downSpecial shield';
 }
 .touch-controls [data-touch-action] {
   min-width: 44px;
@@ -61,7 +82,7 @@ html.touch-device .battle > .touch-controls { grid-area: controls; }
   padding: 0;
   border: 1px solid #626460;
   border-radius: 8px;
-  background: #161818db;
+  background: var(--key-face, #161818db);
   box-shadow: inset 0 -3px #080909;
   color: #eceee7;
   font-size: 14px;
@@ -79,10 +100,11 @@ html.touch-device .battle > .touch-controls { grid-area: controls; }
   grid-area: punch;
   border-color: var(--gold);
   color: #151510;
-  background: var(--gold);
+  background: var(--punch-face, var(--gold));
   box-shadow: inset 0 -3px #ad8c04;
 }
 .touch-controls [data-touch-action=special] { grid-area: special; border-color: #b7a559; color: #ffe387; }
+.touch-controls [data-touch-action=superSpecial] { grid-area: superSpecial; border-color: #c7a0ff; color: #ebdaff; background: #382546; font-size: 13px; }
 .touch-controls [data-touch-action=shield] { grid-area: shield; }
 .touch-controls [data-touch-action=upSpecial] { grid-area: upSpecial; }
 .touch-controls [data-touch-action=downSpecial] { grid-area: downSpecial; }
@@ -96,27 +118,66 @@ html.touch-device .touch-controls button:is(.pressed, [aria-pressed=true], :acti
   box-shadow: inset 0 2px #c6ac57;
 }
 
-@media (orientation: landscape) and (min-width: 560px) and (max-height: 540px) {
-  html.touch-device #app:has(.battle > .touch-controls) {
-    padding: max(2px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+@media (max-width: 315px) {
+  html.touch-device:not(.game-fullscreen) .battle > .touch-controls { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (orientation: landscape) {
+  html.game-fullscreen.touch-device .battle > .battle-foot,
+  html.game-fullscreen.touch-device .touch-controls > .touch-hint { display: none; }
+
+  /* The arena grid area anchors the overlay even when the lesson wraps. */
+  html.game-fullscreen.touch-device .battle > .touch-controls {
+    --key: 44px;
+    --key-face: rgb(20 23 22 / 70%);
+    --punch-face: rgb(255 208 0 / 82%);
+    position: absolute;
+    grid-area: arena;
+    inset: auto 0 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 8px 8px;
+    border: 0;
+    pointer-events: none;
   }
-  html.touch-device .battle:has(> .touch-controls) {
-    --reserve: 74px;
-    --rail: 140px;
-    --arena-height: calc(100svh - var(--reserve) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    grid-template-columns: 1fr min(calc(100% - 2 * var(--rail) - 12px), calc(1.5 * var(--arena-height))) 1fr;
-    grid-template-areas: 'hint bar bar' 'movement arena attacks' 'lesson lesson lesson' 'foot foot foot';
-    column-gap: 6px;
+  html.game-fullscreen.touch-device .touch-controls :is(.touch-directions, .touch-attacks, button) { pointer-events: auto; }
+  html.game-fullscreen.touch-device .battle-hud {
+    inset: 4px 8px auto;
+    max-width: 480px;
+    margin-inline: auto;
+    align-items: flex-start;
   }
-  html.touch-device .battle:has(> .touch-controls):has(> .lesson-strip) { --reserve: 112px; }
-  html.touch-device .battle > .touch-controls { --key: 44px; display: contents; }
-  html.touch-device .battle .touch-hint { grid-area: hint; align-self: center; }
-  html.touch-device .battle .touch-hint span { display: none; }
-  html.touch-device .battle .touch-directions { grid-area: movement; align-self: center; }
-  html.touch-device .battle .touch-attacks { grid-area: attacks; align-self: center; }
-  html.touch-device .battle:has(> .touch-controls) > .battle-bar { min-height: 32px; gap: 6px; padding: 0 6px; font-size: 12px; }
-  html.touch-device .battle:has(> .touch-controls) > .battle-foot { padding: 3px 4px; gap: 3px 8px; font-size: 10px; }
-  html.touch-device .battle:has(> .touch-controls) > .lesson-strip { padding: 4px 8px; gap: 6px; font-size: 12px; }
-  html.touch-device .battle:has(> .touch-controls) .hud-disc { width: clamp(34px, 9svh, 48px); }
-  html.touch-device .battle:has(> .touch-controls) .hud-damage { font-size: 16px; -webkit-text-stroke-width: 2px; }
+  html.game-fullscreen.touch-device .hud-disc { width: clamp(34px, 10svh, 48px); border-width: 2px; }
+  html.game-fullscreen.touch-device .hud-damage { font-size: 16px; -webkit-text-stroke-width: 2px; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 660px) {
+  html.touch-device #app:has(.battle) { max-width: none; padding: 0; }
+  html.touch-device .battle {
+    max-width: none;
+    height: 100dvh;
+    grid-template: 'bar' 36px 'arena' minmax(0, 1fr) 'lesson' auto 'foot' 18px / minmax(0, 1fr);
+  }
+  html.touch-device .battle > .arena-frame {
+    width: calc(100% - 292px);
+    height: 100%;
+    min-height: 0;
+    margin-left: 160px;
+    aspect-ratio: auto;
+  }
+  html.touch-device .battle > .touch-controls {
+    grid-area: arena;
+    grid-template-columns: 150px minmax(0, 1fr) 120px;
+    padding: 4px;
+    border: 0;
+    pointer-events: none;
+  }
+  html.touch-device .touch-controls .touch-hint { display: none; }
+  html.touch-device .touch-directions { grid-column: 1; pointer-events: auto; }
+  html.touch-device .touch-attacks { grid-column: 3; pointer-events: auto; }
+  html.touch-device .battle .hud-disc { width: 40px; border-width: 2px; }
+  html.touch-device .battle .hud-damage { font-size: 16px; -webkit-text-stroke: 2px #111; }
+  html.touch-device .battle .hud-name, html.touch-device .battle .stock-row { font-size: 9px; }
 }

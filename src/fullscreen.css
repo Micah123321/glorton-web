@@ -1,0 +1,25 @@
+:is(.battle-bar,.home-tools) [data-action=fullscreen] { min-width:44px; min-height:36px; padding:0 6px; font-size:12px; white-space:nowrap; }
+:is(.battle-bar,.home-tools) [data-action=fullscreen][aria-pressed=true] { color:var(--gold); background:#303029; }
+.home-tools { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.home-foot #menu-hint { min-width:0; }
+html.game-large #app:has(.home), html.game-large #app:has(.battle) { max-width:1340px; }
+html.game-large .battle { max-width:1300px; }
+html.game-fullscreen { background:#080808; }
+html.game-fullscreen:has(.battle) { overflow:hidden; }
+html.game-fullscreen #app:has(.home) { max-width:none; padding:0; }
+html.game-fullscreen .home { aspect-ratio:auto; min-height:100vh; min-height:100dvh; }
+html.game-fullscreen .home .logo { width:min(398px,44.25%); flex-shrink:0; }
+html.game-fullscreen .home .main-menu { flex-shrink:0; }
+@media(max-width:480px) { html.game-fullscreen .home .logo { width:66%; max-width:240px; } }
+html.game-fullscreen #app:has(.battle) { max-width:none; padding:0; }
+html.game-fullscreen .battle { position:relative; display:grid; grid-template:'bar' auto 'arena' minmax(0,1fr) 'lesson' auto 'foot' auto / minmax(0,1fr); max-width:none; height:100vh; height:100dvh; }
+html.game-fullscreen .battle>.battle-bar { grid-area:bar; }
+html.game-fullscreen .battle>.arena-frame { grid-area:arena; min-height:0; aspect-ratio:auto; }
+html.game-fullscreen .battle>.lesson-strip { grid-area:lesson; }
+html.game-fullscreen .battle>.battle-foot { grid-area:foot; }
+html.game-fullscreen .battle>.touch-controls { grid-area:controls; }
+html.game-fullscreen.touch-device .battle {
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  grid-template:'bar' auto 'arena' minmax(0,1fr) 'lesson' auto 'controls' auto 'foot' auto / minmax(0,1fr);
+}
+@media(orientation:landscape) { html.game-fullscreen.touch-device .battle { grid-template:'bar' auto 'arena' minmax(0,1fr) 'lesson' auto / minmax(0,1fr); } html.game-fullscreen.touch-device .battle>.touch-controls { grid-area:arena; } }

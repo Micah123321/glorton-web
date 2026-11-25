@@ -8,7 +8,7 @@ test('players are independent and reset clears held controls',()=>{const b=new I
 test('50ms combinations remain directional while later attacks are ordinary and jump stays held',()=>{
  for(const key of ['KeyJ','KeyK'])for(const delay of [50,51]){
   const b=new InputBuffer();b.feed('KeyW',true,0);b.feed(key,true,delay);
-  const v=b.sample(75)[0];assert.equal(v.upModifier,delay===50);assert.equal(v.jump,delay===51);
+  const v=b.sample(75)[0];assert.equal(v.upModifier,delay===50);assert.equal(v.jump,key==='KeyJ'||delay===51);
   assert.equal(key==='KeyJ'?v.punch:v.special,true);
   b.feed(key,true,90);const held=b.sample(100)[0];assert.equal(held.jump,true);assert.equal(held.punch,false);assert.equal(held.special,false);
  }

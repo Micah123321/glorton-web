@@ -7,7 +7,7 @@ export class TouchControls {
  private pointers=new Map<number,PointerHold>();
  private coarse=window.matchMedia('(any-pointer: coarse)');
  available=false;
- constructor(private root:HTMLElement,private enabled:()=>boolean,private unlock:()=>void,private changed:()=>void){
+ constructor(private root:HTMLElement,private enabled:()=>boolean,private unlock:()=>void,private changed:()=>void,private facing:(seat:number)=>1|-1=()=>1){
   this.refreshDevice();this.coarse.addEventListener('change',()=>this.refreshDevice());
   root.addEventListener('pointerdown',event=>this.down(event));
   root.addEventListener('pointermove',event=>this.move(event));
@@ -29,7 +29,7 @@ export class TouchControls {
   const seat=Number(button.closest<HTMLElement>('[data-touch-seat]')?.dataset.touchSeat),action=button.dataset.touchAction as TouchAction;
   if(!Number.isInteger(seat)||!TOUCH_ACTIONS.includes(action))return;
   event.preventDefault();this.unlock();
-  this.input.press(event.pointerId,seat,action,this.time(event));this.pointers.set(event.pointerId,{origin:button,button,seat,action});this.paint(button,seat);
+  this.input.press(event.pointerId,seat,action,this.time(event),this.facing(seat));this.pointers.set(event.pointerId,{origin:button,button,seat,action});this.paint(button,seat);
   try{button.setPointerCapture(event.pointerId);}catch{}
  }
  private move(event:PointerEvent){
