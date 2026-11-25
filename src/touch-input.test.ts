@@ -27,9 +27,9 @@ test('short touch taps survive between simulation frames and fire only once',()=
 for(const action of ['upSpecial','downSpecial'] as const)test(action+' is a single attack pulse with no lingering jump or drop',()=>{
  const input=new TouchInput();input.press(1,0,action,5);input.release(1,6);const first=input.sample(16)[0];assert.equal(first.special,true);assert.equal(first.upModifier,action==='upSpecial');assert.equal(first.downModifier,action==='downSpecial');assert.equal(first.jump,false);assert.equal(first.down,false);assert.deepEqual(input.sample(32)[0],idleInput());
 });
-test('manual down and remote chord keeps the existing drop-through delay',()=>{
- const input=new TouchInput();input.press(1,0,'down',0);assert.equal(input.sample(50)[0].down,false);input.press(2,0,'special',60);const combo=input.sample(70)[0];assert.equal(combo.special,true);assert.equal(combo.downModifier,true);assert.equal(combo.down,false);
- input.release(2,80);assert.equal(input.sample(120)[0].down,true);
+test('touch movement responds immediately without classic attack chord delays',()=>{
+ const input=new TouchInput();input.press(1,0,'down',0);assert.equal(input.sample(1)[0].down,true);input.press(2,0,'special',2);const c=input.sample(3)[0];assert.equal(c.special,true);assert.equal(c.downModifier,false);assert.equal(c.down,true);
+ input.reset();input.press(1,0,'up',0);const jump=input.sample(1)[0];assert.equal(jump.jump,true);assert.equal(jump.jumpPressed,true);
 });
 test('up taps jump and holding jump retains the existing delayed second-jump behavior',()=>{
  const input=new TouchInput();input.press(1,0,'up',0);input.release(1,10);assert.equal(input.sample(16)[0].jump,true);assert.equal(input.sample(32)[0].jump,false);input.press(2,0,'up',33);assert.equal(input.sample(100)[0].jump,true);assert.equal(input.sample(120)[0].jump,true);

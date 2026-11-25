@@ -18,10 +18,10 @@ test('opposing or later direction keys do not rewrite the attack snapshot',()=>{
  input.feed(b.special,false,20);input.feed(b.left,true,21);input.feed(b.special,true,22);assert.equal(input.sample(32)[0].superDirection,0);
  input.feed(b.special,true,40);assert.equal(input.sample(48)[0].special,false);input.reset();assert.deepEqual(input.sample(64)[0],idleInput());
 });
-test('three touch fingers fire a directional super while dedicated down shortcut stays a down skill',()=>{
- const touch=new TouchInput();touch.press(1,0,'down',0);touch.press(2,0,'left',1);touch.press(3,0,'special',2);touch.release(3,3);touch.release(2,4);touch.release(1,5);
- const c=touch.sample(16)[0];assert.equal(c.superDirection,-1);assert.equal(c.downModifier,true);assert.equal(mergeControls(idleInput(),c).superDirection,-1);
- touch.press(4,0,'right',20);touch.press(5,0,'downSpecial',21);assert.equal(touch.sample(32)[0].superDirection,0);
+test('touch remote attacks stay independent of movement while the ultimate shortcut snapshots direction',()=>{
+ const touch=new TouchInput();touch.press(1,0,'down',0);touch.press(2,0,'left',1);touch.press(3,0,'special',2);const remote=touch.sample(16)[0];assert.equal(remote.superDirection,0);assert.equal(remote.downModifier,false);assert.equal(remote.down,true);
+ touch.press(4,0,'superSpecial',20);const ultimate=touch.sample(32)[0];assert.equal(ultimate.superPressed,true);assert.equal(mergeControls(idleInput(),ultimate).superDirection,-1);
+ touch.press(5,0,'downSpecial',33);const down=touch.sample(48)[0];assert.equal(down.superDirection,0);assert.equal(down.superPressed,false);
 });
 test('keyboard and touch merging preserves the source attack direction rather than later movement',()=>{
  const keyboard={...idleInput(),special:true,specialPressed:true,downModifier:true,superDirection:-1 as const};const touch={...idleInput(),right:true};assert.equal(mergeControls(keyboard,touch).superDirection,-1);
@@ -29,4 +29,18 @@ test('keyboard and touch merging preserves the source attack direction rather th
 });
 test('late down press stays outside an earlier attack chord after touch merge',()=>{
  const input=new InputBuffer(),b=DEFAULT_BINDINGS[0];input.feed(b.right,true,0);input.feed(b.special,true,1);input.feed(b.down,true,2);input.feed(b.down,false,3);const c=mergeControls(input.sample(16)[0],idleInput());assert.equal(c.downModifier,false);assert.equal(c.superDirection,1);
+});
+for(const keyboardFirst of [true,false])test('simultaneous source attacks retain the selected modifiers '+keyboardFirst,()=>{
+ const down={...idleInput(),special:true,specialPressed:true,downModifier:true,upModifier:false,superDirection:0 as const};
+ const up={...idleInput(),special:true,specialPressed:true,downModifier:false,upModifier:true,superDirection:0 as const};
+ const result=mergeControls(keyboardFirst?down:up,keyboardFirst?up:down);assert.equal(result.upModifier,!keyboardFirst);assert.equal(result.downModifier,keyboardFirst);
+});
+
+test('the last dedicated touch skill owns every modifier in the same sample',()=>{
+ const touch=new TouchInput();touch.press(1,0,'superSpecial',0);touch.press(2,0,'downSpecial',1);const c=touch.sample(16)[0];assert.equal(c.specialPressed,true);assert.equal(c.superPressed,false);assert.equal(c.superDirection,0);assert.equal(c.downModifier,true);assert.equal(c.upModifier,false);
+});
+test('a fresh punch keeps its source modifier while the other source holds an old attack',()=>{
+ const old={...idleInput(),special:true,upModifier:false},upper={...idleInput(),punch:true,punchPressed:true,upModifier:true};
+ assert.equal(mergeControls(old,upper).upModifier,true);assert.equal(mergeControls(upper,old).upModifier,true);
+ const held={...idleInput(),punch:true,upModifier:false};assert.equal(mergeControls(held,upper).upModifier,true);
 });

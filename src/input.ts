@@ -71,7 +71,7 @@ export class InputBuffer {
      else {if(classic&&this.upStart[i]!==null&&!this.upUsed[i]){out[i].jump=true;out[i].jumpPressed=true;}this.upStart[i]=null;this.upUsed[i]=false;}
     }
     if(event.down&&(event.code===b.punch||event.code===b.special)){
-     const combo=classic&&this.upStart[i]!==null&&!this.upUsed[i]&&event.time-this.upStart[i]!<=50;
+     const combo=classic?this.upStart[i]!==null&&!this.upUsed[i]&&event.time-this.upStart[i]!<=50:event.code===b.punch&&this.held.has(b.up)&&!this.held.has(b.down);
      if(combo){out[i].upModifier=true;this.upUsed[i]=true;if(event.code===b.punch){out[i].jump=true;out[i].jumpPressed=true;}}
      if(event.code===b.punch){out[i].punch=true;out[i].punchPressed=true;}else {out[i].special=true;out[i].specialPressed=true;out[i].superPressed=false;out[i].upModifier=combo;out[i].downModifier=classic&&this.held.has(b.down);out[i].superDirection=classic?(Number(this.held.has(b.right))-Number(this.held.has(b.left))) as -1|0|1:0;if(out[i].downModifier)this.downUsed[i]=true;}
     }
