@@ -1,5 +1,7 @@
 # 远程对战
 
+当前修复批次（2026-11-25）：本地工作区已修复入房请求取消、加时与弃权判定、权威淘汰排名及触屏输入。下文线上版本和旧回归数字是历史记录，本批次未部署，不能据此判断公网已更新。最终验收记录位于 artifacts/fix-review-20261125/。
+
 状态：2026-11-25已发布本次联机修复，主入口 https://crazyboy.app/ ，备用 https://glorton.mxmicah.workers.dev/ 。版本 7cb7ec15-d756-415f-be03-b69999bbbef0，主资源 index-DBMj8m46.js，包含60ms远端左右转向平滑、普攻历史动画与手机输入优化。发布自独立目录 artifacts/online-release-20261125，对应 /var/tmp/glorton-online-uSLQY9 已通过88项测试/10组联机场景的快照，234份源码指纹核验通过。当前工作区额外战斗逻辑和协议v2属于未发布在途修改（完整回归234项失败），原样保留，不能以工作区HEAD代表本次线上版本。公网桌面建房、手机加入、移动同步、菜单不中断及刷新重连通过，页面/协议错误0；桌面2560×1440、手机390×844和844×390截图已查看。证据 artifacts/online-live/public/results.json。下方开发阶段“尚未发布”以本状态为准；双方刷新后重新建房使用新版。
 
 ## 使用流程
@@ -50,3 +52,12 @@
 scripts/run-online-isolated.sh复制源码到独立WSL bubblewrap目录，阻断宿主盘、用户目录及外部网络。D1使用临时路径，房间状态由独立本地Worker持有。验收覆盖逻辑、真实WebSocket、多人浏览器和触屏页面。
 
 实际部署配置使用wrangler.local.jsonc；便携配置wrangler.jsonc仅含占位D1标识。两份配置均需ROOMS绑定和GameRoom SQLite迁移；现有D1表保持不变。
+
+发布门禁使用独立运行凭证，核验完整文件集合、所选配置的路径与 SHA256、各阶段退出码、TAP 汇总、Playwright 计划与实际结果、证据时效。新增或删除输入文件、失败/跳过/重试、缺失阶段或陈旧报告都会阻止发布；不再从日志中寻找“passed”字符串。
+
+~~~bash
+ARENA_ISOLATION_ROOT=/var/tmp/glorton-verify ARENA_DEPENDENCIES=/var/tmp/glorton-tools/project/node_modules sh scripts/run-online-isolated.sh focused
+node scripts/publish-online-verified.mjs --check --evidence artifacts/online-verification/focused --config wrangler.jsonc
+~~~
+
+默认只验证公共占位配置。需要核验本机部署配置时，在隔离命令末尾显式添加 --config wrangler.local.jsonc，并在检查命令中选择同一配置；配置身份不匹配会被拦截。--check 只检查证据，不构建或发布。focused/all 包含全部单元测试；smooth 只跑联机相关单测，all 另外包含全屏与触屏场景。全仓浏览器验收使用 README 中的 run-review-isolated.sh all。

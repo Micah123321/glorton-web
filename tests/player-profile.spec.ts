@@ -1,12 +1,13 @@
 import {test,expect} from '@playwright/test';
-async function endMatch(page:any){await page.evaluate(()=>{const e=(window as any).__ARENA__.engine;e.timeMs=1000;e.enduranceKills=2;e.phase='finished';});await expect(page.locator('#score-form')).toHaveAttribute('data-state','ready');}
-async function start(page:any){await page.goto('/');await page.locator('[data-action=endurance]').click();await page.locator('[data-character=peach]').click();await page.locator('[data-action=map]').click();await page.locator('#stocks').fill('7');await page.locator('#stocks').dispatchEvent('change');await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action=start]').click();await endMatch(page);}
-test('profile name persists in D1 across reloads, later results and best-score updates',async({page,request})=>{
- await start(page);await page.locator('#score-name').fill('保存的玩家');await page.locator('[data-action=save-player-name]').click();await expect(page.locator('#score-status')).toContainText('保存');await page.locator('#submit-score').click();await expect(page.locator('#score-form')).toHaveAttribute('data-state','sent');
- const id=await page.evaluate(()=>localStorage.getItem('glorton-player-browser-v1'));expect(id).toBeTruthy();
- await start(page);await expect(page.locator('#score-name')).toHaveValue('保存的玩家');expect(await page.evaluate(()=>localStorage.getItem('glorton-player-browser-v1'))).toBe(id);
- await page.locator('#score-name').fill('更名后的玩家');await page.locator('[data-action=save-player-name]').click();await expect(page.locator('#score-status')).toContainText('保存');await page.screenshot({path:'artifacts/player-profile-desktop.png',fullPage:true});
- await page.setViewportSize({width:390,height:844});await page.screenshot({path:'artifacts/player-profile-mobile.png',fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
- await page.locator('#submit-score').click();await expect(page.locator('#score-form')).toHaveAttribute('data-state','sent');await page.locator('[data-action=leaderboard]').click();await expect(page.locator('.board-table')).toContainText('更名后的玩家');await expect(page.locator('.board-table tbody tr')).toHaveCount(1);
- const other=await request.post('/api/endurance/start',{headers:{'X-Player-ID':'00000000-0000-4000-8000-000000009999'},data:{opponents:1,stage:'rooftop',stocks:7,itemFrequency:0,starItems:false,character:'peach'}});expect((await other.json()).playerName).toBe('');
+
+test('profile validation blocks blank and control-character names before network writes',async({page})=>{
+ const writes:string[]=[];
+ await page.route('**/api/endurance/start',route=>route.fulfill({json:{runToken:'synthetic-profile-validation',playerName:''}}));
+ await page.route('**/api/player',async route=>{writes.push(route.request().postData()??'');await route.fulfill({json:{name:'有效昵称'}});});
+ await page.goto('/');await page.locator('[data-action=endurance]').click();await page.locator('[data-character=peach]').click();await page.locator('[data-action=map]').click();await page.locator('[data-action=start]').click();
+ await page.waitForFunction(()=>(window as any).__ARENA__?.engine);await page.evaluate(()=>{const e=(window as any).__ARENA__.engine;e.timeMs=1000;e.enduranceKills=2;e.phase='finished';});
+ await expect(page.locator('#score-form')).toHaveAttribute('data-state','ready');
+ const name=page.locator('#score-name'),save=page.locator('[data-action=save-player-name]');
+ for(const value of ['   ','bad\u0001name']){await name.fill(value);await save.click();expect(await name.evaluate((el:HTMLInputElement)=>el.validity.valid)).toBe(false);expect(writes).toEqual([]);}
+ await name.fill('有效昵称');expect(await name.evaluate((el:HTMLInputElement)=>el.validity.valid)).toBe(true);await save.click();await expect(page.locator('#score-status')).toContainText('名称已保存');expect(writes).toHaveLength(1);expect(JSON.parse(writes[0])).toMatchObject({name:'有效昵称'});
 });

@@ -2,8 +2,9 @@ import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 const dir='artifacts/tutorial-ultimate';fs.mkdirSync(dir,{recursive:true});
 const key=(p:Page,a:string)=>p.locator('[data-touch-action="'+a+'"]');
-const lesson=(p:Page,n:number)=>expect(p.locator('#tutorial')).toHaveAttribute('data-step',String(n));
-async function ready(p:Page){await p.waitForFunction(()=>{const a=(window as any).__ARENA__,f=a?.engine?.fighters[0];return a?.engine?.phase==='playing'&&f?.grounded&&f.action==='none'&&f.spawnMs===0;});}
+const lessons=['move','jump','double','punch','ranged','down','super','shield','dodge','recover','drop','item','backThrow','ko','complete'] as const;
+async function lesson(p:Page,id:typeof lessons[number]){await expect(p.locator('#tutorial')).toHaveAttribute('data-lesson',id);await expect(p.locator('#tutorial')).toHaveAttribute('data-step',String(lessons.indexOf(id)));}
+async function ready(p:Page){await p.waitForFunction(()=>{const a=(window as any).__ARENA__,f=a?.engine?.fighters[0];return a?.engine?.phase==='playing'&&f?.grounded&&f.action==='none'&&f.spawnMs===0&&f.stunMs===0&&f.hitstopMs===0&&!a.engine.effects.some((e:any)=>e.kind==='superCast');});}
 async function start(p:Page,mode='tutorial'){
  await p.goto('/');await p.locator('[data-action="'+mode+'"]').click();if(mode!=='tutorial'){await p.locator('[data-player="0"][data-character="default"]').click();await p.locator('[data-player="1"][data-character="trash"]').click();await p.locator('[data-action="map"]').click();await p.locator('#item-frequency').selectOption('0');await p.locator('[data-action="start"]').click();}await ready(p);
 }
@@ -11,28 +12,41 @@ async function stable(p:Page){await p.evaluate(()=>{const a=(window as any).__AR
 test.beforeEach(async({page})=>{await page.route('**/api/**',r=>r.fulfill({status:200,contentType:'application/json',body:'{"entries":[]}'}));await page.routeWebSocket(new RegExp('^ws:'),socket=>{const server=socket.connectToServer();server.onMessage(message=>{try{if(['update','full-reload'].includes(JSON.parse(String(message)).type))return;}catch{}socket.send(message);});});});
 for(const mobile of [false,true])test.describe(mobile?'touch tutorial':'keyboard tutorial',()=>{
  test.use(mobile?{hasTouch:true,isMobile:true,viewport:{width:390,height:844}}:{viewport:{width:1440,height:1000}});
- test('separate down and ultimate lessons require successful casts then finish all ten steps',async({page})=>{
-  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await start(page);await lesson(page,0);
-  await page.keyboard.down('KeyD');await lesson(page,1);await page.keyboard.up('KeyD');await page.keyboard.press('KeyW');await lesson(page,2);await page.waitForFunction(()=>{const f=(window as any).__ARENA__.engine.fighters[0];return !f.grounded&&f.jumpCount===1&&f.vy>=-2;});await page.keyboard.press('KeyW');await lesson(page,3);await page.keyboard.press('KeyJ');await lesson(page,4);await ready(page);
-  // A down move must not satisfy the ordinary ranged lesson.
-  if(mobile)await key(page,'downSpecial').tap();else{await page.keyboard.down('KeyS');await page.keyboard.press('KeyK');await page.keyboard.up('KeyS');}await page.waitForFunction(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs>0);await lesson(page,4);await ready(page);
-  if(mobile)await key(page,'special').tap();else await page.keyboard.press('KeyK');await lesson(page,5);await expect(page.locator('#tutorial')).toContainText('下招');await expect.poll(()=>page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs)).toBe(0);await ready(page);await stable(page);
-  await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs=5000);
-  if(mobile)await key(page,'downSpecial').tap();else{await page.keyboard.down('KeyS');await page.keyboard.press('KeyK');await page.keyboard.up('KeyS');}await page.waitForTimeout(100);await lesson(page,5);await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs=0);
-  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-down-lesson.png',fullPage:true});
-  if(mobile)await key(page,'downSpecial').tap();else{await page.keyboard.down('KeyS');await page.keyboard.press('KeyK');await page.keyboard.up('KeyS');}await lesson(page,6);await ready(page);await stable(page);await expect(page.locator('#tutorial')).toContainText('终极技');
-  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-ultimate-lesson.png',fullPage:true});
-  await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=5000);
-  if(mobile)await key(page,'superSpecial').tap();else{await page.keyboard.down('KeyS');await page.keyboard.down('KeyD');await page.keyboard.press('KeyK');await page.keyboard.up('KeyD');await page.keyboard.up('KeyS');}await page.waitForTimeout(100);await lesson(page,6);
-  await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=0);
-  if(mobile)await key(page,'superSpecial').tap();else{await page.keyboard.down('KeyS');await page.keyboard.down('KeyD');await page.keyboard.press('KeyK');await page.keyboard.up('KeyD');await page.keyboard.up('KeyS');}await lesson(page,7);await ready(page);await stable(page);
-  await page.keyboard.down('ShiftLeft');await lesson(page,8);await page.keyboard.down('KeyA');await lesson(page,9);await page.keyboard.up('KeyA');await page.keyboard.up('ShiftLeft');await page.evaluate(()=>{const f=(window as any).__ARENA__.engine.fighters[1];f.x=10000;f.lastAttacker=0;});await expect(page.getByRole('dialog',{name:'教程完成'})).toBeVisible();await expect(page.getByRole('dialog',{name:'教程完成'})).toContainText('10 项实战任务全部达成');await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-complete.png',fullPage:true});expect(errors).toEqual([]);
+ test('fourteen lessons require real keyboard or touch actions and reject unavailable skills',async({page})=>{
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});await start(page);await lesson(page,'move');
+  const codes:Record<string,string>={right:'KeyD',left:'KeyA',up:'KeyW',down:'KeyS',punch:'KeyJ',special:'KeyK',downSpecial:'KeyQ',upSpecial:'KeyE',superSpecial:'KeyR',shield:'ShiftLeft'};
+  const cdp=mobile?await page.context().newCDPSession(page):null,held=new Map<string,{x:number;y:number;id:number}>();let nextId=1;
+  const hold=async(action:string)=>{if(!cdp){await page.keyboard.down(codes[action]);return;}const r=(await key(page,action).boundingBox())!;held.set(action,{x:r.x+r.width/2,y:r.y+r.height/2,id:nextId++});await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[...held.values()]});};
+  const release=async(action:string)=>{if(!cdp){await page.keyboard.up(codes[action]);return;}held.delete(action);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[...held.values()]});};
+  const tap=async(action:string)=>{if(mobile)await key(page,action).tap();else await page.keyboard.press(codes[action]);};
+  const unchanged=async(id:typeof lessons[number])=>{const t=await page.evaluate(()=>(window as any).__ARENA__.engine.timeMs);await page.waitForFunction(t=>(window as any).__ARENA__.engine.timeMs>t+150,t);await lesson(page,id);};
+  await page.evaluate(()=>{const e=(window as any).__ARENA__.engine,w=window as any;w.__lessonEvidence=[];const original=e.step.bind(e);e.step=(...args:any[])=>{original(...args);const f=e.fighters[0];w.__lessonEvidence.push({lesson:document.querySelector('#tutorial')?.getAttribute('data-lesson'),events:e.events.map((v:any)=>({...v})),action:f.action,platform:f.platformId,grounded:f.grounded,heldItem:f.heldItem,otherState:e.fighters[1].state});};});
+  await tap('punch');await unchanged('move');await ready(page);
+  await hold('right');await lesson(page,'jump');await release('right');await tap('up');await lesson(page,'double');
+  await page.waitForFunction(()=>{const f=(window as any).__ARENA__.engine.fighters[0];return !f.grounded&&f.jumpCount===1&&f.vy>=-2;});await tap('up');await lesson(page,'punch');await tap('punch');await lesson(page,'ranged');await ready(page);
+  await tap('downSpecial');await page.waitForFunction(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs>0);await unchanged('ranged');await ready(page);
+  await tap('special');await lesson(page,'down');expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs)).toBe(0);await ready(page);
+  await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs=5000);await tap('downSpecial');await unchanged('down');await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs=0);
+  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-down-lesson.png',fullPage:true});await tap('downSpecial');await lesson(page,'super');await ready(page);
+  expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs)).toBe(0);
+  await tap('special');await unchanged('super');await ready(page);await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=5000);await tap('superSpecial');await unchanged('super');await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=0);
+  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-ultimate-lesson.png',fullPage:true});await tap('superSpecial');await lesson(page,'shield');await ready(page);
+  await hold('shield');await lesson(page,'dodge');await hold('left');await lesson(page,'recover');await release('left');await release('shield');await ready(page);
+  await expect(page.locator('#tutorial')).toHaveAttribute('data-part','1');await tap('upSpecial');await expect(page.locator('#tutorial')).toHaveAttribute('data-part','2');await hold('right');await lesson(page,'drop');await release('right');
+  await tap('down');await lesson(page,'item');await tap('punch');await expect(page.locator('#tutorial')).toHaveAttribute('data-part','2');await unchanged('item');await ready(page);await tap('punch');await lesson(page,'backThrow');
+  await tap('punch');await lesson(page,'ko');await tap('punch');await lesson(page,'complete');await expect(page.getByRole('dialog',{name:'教程完成'})).toContainText('14 项实战任务全部达成');
+  const evidence=await page.evaluate(()=>(window as any).__lessonEvidence);for(const [id,event]of [['recover','upSpecial'],['item','pickup'],['item','throw'],['backThrow','hit']]){
+   if(id==='recover')expect(evidence.some((v:any)=>v.lesson===id&&v.action===event)).toBe(true);
+   else expect(evidence.some((v:any)=>v.lesson===id&&v.events.some((e:any)=>e.kind===event&&e.player===0))).toBe(true);
+  }
+  expect(evidence.some((v:any)=>v.lesson==='recover'&&v.platform==='roof'&&v.grounded)).toBe(true);expect(evidence.some((v:any)=>v.lesson==='backThrow'&&v.otherState==='thrown')).toBe(true);expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].kills)).toBe(1);
+  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-complete.png',fullPage:true});await page.locator('[data-action=home]').click();await expect(page.locator('[data-action=tutorial]')).toBeVisible();expect(errors).toEqual([]);
  });
 });
 test.describe('ultimate touch shortcut',()=>{
  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});
  for(const facing of [-1,1])test('one finger uses facing '+facing+' and cooldown prevents a second cast',async({page})=>{
-  await start(page,'versus');await stable(page);await page.evaluate(facing=>{const a=(window as any).__ARENA__;a.engine.fighters[0].facing=facing;(window as any).__casts=[];const original=a.engine.step.bind(a.engine);a.engine.step=(...args:any[])=>{original(...args);for(const e of a.engine.events)if(e.kind==='superCast')(window as any).__casts.push({direction:a.engine.fighters[0].facing,down:a.engine.fighters[0].downSpecialCooldownMs});};},facing);
+  await start(page,'versus');expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs)).toBeGreaterThan(0);await stable(page);await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=0);await page.evaluate(facing=>{const a=(window as any).__ARENA__;a.engine.fighters[0].facing=facing;(window as any).__casts=[];const original=a.engine.step.bind(a.engine);a.engine.step=(...args:any[])=>{original(...args);for(const e of a.engine.events)if(e.kind==='superCast')(window as any).__casts.push({direction:a.engine.fighters[0].facing,down:a.engine.fighters[0].downSpecialCooldownMs});};},facing);
   const before=await page.evaluate(()=>(window as any).__ARENA__.audio().superPlayed);await key(page,'superSpecial').tap();await expect.poll(()=>page.evaluate(()=>(window as any).__casts.length)).toBe(1);expect(await page.evaluate(()=>(window as any).__casts[0])).toEqual({direction:facing,down:0});await expect.poll(()=>page.evaluate(()=>(window as any).__ARENA__.audio().superPlayed)).toBe(before+1);await ready(page);await key(page,'superSpecial').tap();await page.waitForTimeout(150);expect(await page.evaluate(()=>(window as any).__casts.length)).toBe(1);
  });
  test('ultimate remains reachable in portrait landscape and narrow screens',async({page})=>{

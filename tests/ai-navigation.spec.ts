@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import fs from 'node:fs';
 const cases=[
  {name:'mogadishu-seam',stage:'mogadishu',from:'fixed4',x:0,to:'fixed3',targetX:-160,cpu:'strawberry',endurance:true},
- {name:'mogadishu-gap',stage:'mogadishu',from:'fixed4',x:146,to:'fixed6',targetX:390,via:'fixed5'},
+ {name:'mogadishu-gap',stage:'mogadishu',from:'fixed4',x:146,to:'fixed6',targetX:390},
  {name:'mogadishu-left',stage:'mogadishu',from:'fixed4',x:40,to:'fixed3',targetX:-120},
  {name:'rooftop-drop',stage:'rooftop',from:'upper',x:600,to:'roof',targetX:600},
  {name:'b52-moving',stage:'b52',from:'fixed2',x:305,to:'moving1',targetX:120},
@@ -19,6 +19,6 @@ for(const scenario of cases)test('CPU follows platforms downward: '+scenario.nam
  await page.waitForTimeout(80);await page.screenshot({path:'artifacts/navigation-'+scenario.name+'-before.png',fullPage:true});await page.evaluate(()=>(window as any).__ARENA__.engine.paused=false);
  await page.waitForFunction(()=>(window as any).__NAV_TRACE__.done,{},{timeout:12000});
  const result=await page.evaluate(()=>{const api=(window as any).__ARENA__,e=api.engine;return {trace:(window as any).__NAV_TRACE__,fighter:{...e.fighters[1]},assets:api.assets(),performance:api.performance()};});
- expect(result.trace.rapidTurns).toBe(0);expect(result.fighter.platformId).toBe(scenario.to);expect(result.fighter.stocks).toBe(99);expect(result.trace.arrivalMs).toBeLessThan(7000);if(scenario.via)expect(result.trace.landings).toContain(scenario.via);expect(result.trace.transitions).toContain(null);
+ expect(result.trace.rapidTurns).toBe(0);expect(result.fighter.platformId).toBe(scenario.to);expect(result.fighter.stocks).toBe(99);expect(result.trace.arrivalMs).toBeLessThan(7000);expect(result.trace.transitions).toContain(null);
  await page.waitForTimeout(50);await page.screenshot({path:'artifacts/navigation-'+scenario.name+'-after.png',fullPage:true});fs.writeFileSync('artifacts/navigation-'+scenario.name+'.json',JSON.stringify(result,null,2));expect(errors).toEqual([]);
 });

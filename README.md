@@ -62,7 +62,7 @@
 
 ### 六个下方向大招
 
-在原来的普通特殊和上特殊之外，这版加了六种角色专属的下方向大招。**按住下方向，再按特殊攻击键**；每个角色的冷却会显示在底部 HUD。
+在原来的普通特殊和上特殊之外，这版加了六种角色专属的下方向大招。现代模式使用独立下招键（P1 默认 Q），手机按“下招”；经典模式也支持下方向与特殊攻击组合。每个角色的冷却会显示在底部 HUD。
 
 | 角色 | 大招 | 出招后会发生什么 | 冷却 |
 | --- | --- | --- | --- |
@@ -91,9 +91,13 @@
 | 普通攻击 / 拾取 / 投掷 | J | 小键盘 0 | T | 7 |
 | 特殊攻击 | K | 小键盘 1 | Y | 9 |
 | 护盾 | 左 Shift | 小键盘 2 | U | 0 |
+| 上招 | E | 小键盘 4 | C | 1 |
+| 下招 | Q | 小键盘 5 | F | 2 |
+| 终极技 | R | 小键盘 6 | H | 3 |
 
-- **上方向招式**：向上与攻击键快速组合。例如玩家 1 用 W + K 放上特殊，W + J 放上拳；上拳要求在地面静止时使用。
-- **下方向大招**：向下 + 特殊攻击，例如玩家 1 的 S + K。
+- **现代即时输入（默认）**：跳跃、快落立即响应；上招、下招、终极技使用独立按键。地面上方向＋普攻可出上拳，持有道具时垂直投掷；空中仍为空中拳。上方向与普通特殊攻击不会触发上招。
+- **经典组合输入**：上方向预留 50ms、下方向预留 100ms，支持 W＋K 上招、S＋K 下招等方向组合；独立快捷键仍可使用。
+- **手机触控**：方向与跳跃立即响应，技能使用屏幕上的独立按钮；混用实体键盘时，攻击方向跟随发起该攻击的输入来源。
 - **闪避**：举盾时按左或右。
 - **暂停**：Esc 或 P；切走窗口也会自动暂停。
 - **没有小键盘**：选“双人 · 无小键盘”预设，玩家 2 的攻击、特殊、防御会换成 I、O、L。
@@ -169,7 +173,7 @@ npm run dev:worker
 | npm run dev:worker | 只启动本地 Worker |
 | npm run db:local | 对本地数据库应用迁移 |
 | npm run build | TypeScript 检查并生成 dist/ |
-| npm test | 游戏、输入与 Worker 的逻辑测试 |
+| npm test | 游戏、输入、Worker 与发布凭证逻辑测试 |
 | npm run test:browser | Playwright 浏览器测试 |
 | npm run deploy | 构建后部署到 Cloudflare Workers |
 
@@ -222,7 +226,7 @@ docs/screenshots/ README 中使用的游戏截图
 
 ## 还原到哪一步了
 
-这是用 **TypeScript、Phaser 3 和 Vite** 重写的浏览器版本。战斗引擎独立实现；角色动画、场景、音频和部分规则证据来自原 SWF 的提取与分析，页面运行时不依赖 Flash 播放器。
+这是用 **TypeScript、Canvas 2D 和 Vite** 重写的浏览器版本。战斗引擎独立实现；角色动画、场景、音频和部分规则证据来自原 SWF 的提取与分析，页面运行时不依赖 Flash 播放器。
 
 角色、地图、原有招式、道具、音乐和四人对战已经可以连起来玩；下方向大招、舒适镜头和社区排行榜是在这个版本里补充的内容。AI 为重写实现，人体碰撞仍有矩形近似，部分近战窗口与枪口参数也属于移植近似，还没有完成 Flash 与此版本的逐帧对拍。
 
@@ -236,5 +240,13 @@ docs/screenshots/ README 中使用的游戏截图
 - [VALIDATION.md](VALIDATION.md)：按实际版本记录的验证结果。
 
 日常逻辑测试和浏览器测试分别由 npm test、npm run test:browser 运行。项目另外保留了基于 WSL Debian + bubblewrap 的隔离验证脚本；先按 [scripts/prepare-isolation.sh](scripts/prepare-isolation.sh) 准备环境；缓存默认放在 /var/tmp/glorton-verify，可用 ARENA_ISOLATION_ROOT 指定已有环境。脚本会自动定位项目目录，并排除本机部署配置、凭据和开发数据。
+
+完整隔离回归入口为 [scripts/run-review-isolated.sh](scripts/run-review-isolated.sh)，包含 TypeScript、全部逻辑测试、生产构建、临时 D1 迁移和全部 Playwright 场景。Linux 依赖必须与锁文件一致；可用 ARENA_DEPENDENCIES 指定其 node_modules，未指定时使用 .verification/leaderboard-tool-root.txt 记录的工具目录。环境根目录需要 runtime、fonts、manual-browser 三项资源。
+
+~~~bash
+ARENA_ISOLATION_ROOT=/var/tmp/glorton-verify ARENA_DEPENDENCIES=/var/tmp/glorton-tools/project/node_modules sh scripts/run-review-isolated.sh all
+~~~
+
+支持 all、logic、input、browser、d1 五种范围；默认证据在 artifacts/review-verification/ 对应范围下，ARENA_REVIEW_OUTPUT 可指定目录。该入口只使用公共占位配置和临时本地数据库，不发布。要生成可供发布入口核验的完整凭证，见 [ONLINE.md](ONLINE.md)。
 
 如果只是想玩，点最上面的在线地址就够了。叫上朋友，选垃圾桶也好，选草莓也好，先把这一局打完。
