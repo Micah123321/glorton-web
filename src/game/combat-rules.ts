@@ -12,6 +12,8 @@ export const hitstunDuration = (knockback:number):number => {
  const raw=knockback*knockback*5,{softStartMs,softRangeMs}=HIT_REACTION;
  return raw<=softStartMs?raw:softStartMs+softRangeMs*(1-Math.exp(-(raw-softStartMs)/softRangeMs));
 };
+export const UPPERCUT_JUMP_WINDOW_MS = 80;
+export const AIR_DOWN_SPECIAL = {maxFallSpeed:1.2,strawberryReach:120} as const;
 export const BASIC_ATTACK_SPEED_SCALE = 1.25;
 export const actionSpeed = (action:Action):number => ['punch','runPunch','airPunch','uppercut'].includes(action) ? BASIC_ATTACK_SPEED_SCALE : 1;
 
@@ -55,14 +57,11 @@ export const SPECIAL_SHOTS: Partial<Record<CharacterId, {frame:number;kind:Proje
  coffee:{frame:9,kind:'poop'}, aubergine:{frame:9,kind:'pencil'}, default:{frame:9,kind:'energy'},
 };
 
-// Ground fields require support both at input and at emission.
-export const GROUND_DOWN_SPECIALS: readonly CharacterId[] = ['strawberry','trash','default'];
-
 // Authored port skills; durations and cooldowns use simulation milliseconds.
 export const DOWN_SPECIALS: Record<CharacterId, {name:string;description:string;cooldownMs:number;frames:number;windupMs:number;durationMs:number;radius:number;damage:number;power:number;color:number}> = {
- strawberry:{name:'荆棘绽放',description:'向两侧展开荆棘地波，逐段击飞近处敌人。',cooldownMs:6000,frames:24,windupMs:180,durationMs:520,radius:100,damage:24,power:6,color:0xe75272},
+ strawberry:{name:'荆棘绽放',description:'向两侧展开荆棘；空中优先落在脚下120px内的平台，无平台则原地绽放。',cooldownMs:6000,frames:24,windupMs:180,durationMs:520,radius:100,damage:24,power:6,color:0xe75272},
  peach:{name:'蜜桃爆弹',description:'放下一枚延时爆弹，1.2 秒后爆炸，自身免伤。',cooldownMs:8000,frames:18,windupMs:180,durationMs:1550,radius:100,damage:30,power:8,color:0xffae72},
- trash:{name:'废铁旋涡',description:'落地释放旋涡，0.5秒后可自由追击；吸引敌人后震开，举盾可抵挡。',cooldownMs:7000,frames:15,windupMs:180,durationMs:1000,radius:90,damage:14,power:5,color:0x83b8a0},
+ trash:{name:'废铁旋涡',description:'在身体中心释放旋涡，0.5秒后可自由追击；吸引敌人后震开，举盾可抵挡。',cooldownMs:7000,frames:15,windupMs:180,durationMs:1000,radius:90,damage:14,power:5,color:0x83b8a0},
  coffee:{name:'浓缩冲刺',description:'向前高速突进，以热咖啡尾迹撞开敌人。',cooldownMs:6000,frames:21,windupMs:120,durationMs:300,radius:42,damage:30,power:7,color:0xe2aa58},
  default:{name:'过载电场',description:'展开逐渐扩张的电场，电击并短暂麻痹敌人。',cooldownMs:7000,frames:24,windupMs:180,durationMs:900,radius:105,damage:20,power:4,color:0x69d9ff},
  aubergine:{name:'天降飞剑',description:'在1.5秒内向前方降下两轮分散剑雨；每目标首剑28、后续每剑12，强力击退。',cooldownMs:6000,frames:24,windupMs:200,durationMs:SWORD_RAIN.durationMs,radius:160,damage:SWORD_RAIN.firstDamage,power:SWORD_RAIN.power,color:0xc594ed},

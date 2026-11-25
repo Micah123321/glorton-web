@@ -25,9 +25,9 @@ for(const mobile of [false,true])test.describe(mobile?'touch tutorial':'keyboard
   await hold('right');await lesson(page,'jump');await release('right');await tap('up');await lesson(page,'double');
   await page.waitForFunction(()=>{const f=(window as any).__ARENA__.engine.fighters[0];return !f.grounded&&f.jumpCount===1&&f.vy>=-2;});await tap('up');await lesson(page,'punch');await tap('punch');await lesson(page,'ranged');await ready(page);
   await tap('downSpecial');await page.waitForFunction(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs>0);await unchanged('ranged');await ready(page);
-  await tap('special');await lesson(page,'down');expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs)).toBe(0);await ready(page);
+  await tap('special');await lesson(page,'down');await expect(page.locator('#tutorial .lesson-copy kbd')).toHaveText(mobile?['下招','↓','远程']:['Q','S','K']);expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs)).toBe(0);await ready(page);
   await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs=5000);await tap('downSpecial');await unchanged('down');await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].downSpecialCooldownMs=0);
-  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-down-lesson.png',fullPage:true});await tap('downSpecial');await lesson(page,'super');await ready(page);
+  await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-down-lesson.png',fullPage:true});await tap('downSpecial');await lesson(page,'super');await expect(page.locator('#tutorial .lesson-copy kbd')).toHaveText(mobile?['终极技','↓','←','→','远程']:['R','S','A','D','K']);await ready(page);
   expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs)).toBe(0);
   await tap('special');await unchanged('super');await ready(page);await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=5000);await tap('superSpecial');await unchanged('super');await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].superSpecialCooldownMs=0);
   await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-ultimate-lesson.png',fullPage:true});await tap('superSpecial');await lesson(page,'shield');await ready(page);
@@ -42,6 +42,36 @@ for(const mobile of [false,true])test.describe(mobile?'touch tutorial':'keyboard
   expect(evidence.some((v:any)=>v.lesson==='recover'&&v.platform==='roof'&&v.grounded)).toBe(true);expect(evidence.some((v:any)=>v.lesson==='backThrow'&&v.otherState==='thrown')).toBe(true);expect(await page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].kills)).toBe(1);
   await page.screenshot({path:dir+'/'+(mobile?'mobile':'desktop')+'-complete.png',fullPage:true});await page.locator('[data-action=home]').click();await expect(page.locator('[data-action=tutorial]')).toBeVisible();expect(errors).toEqual([]);
  });
+});
+async function changeKeys(page:Page,mode:'modern'|'classic',rebind:boolean){
+ await page.locator('[data-action=pause]').click();await page.locator('[data-action=controls]').click();
+ await page.locator('#input-mode').selectOption(mode);
+ if(rebind)for(const [action,code] of Object.entries({downSpecial:'KeyX',superSpecial:'KeyZ',down:'KeyI',left:'KeyO',right:'KeyL',special:'Semicolon'})){
+  await page.locator('[data-bind-player="0"][data-bind-action='+action+']').click();await page.keyboard.press(code);
+ }
+ await page.locator('[data-action=close-modal]').click();await page.locator('[data-action=resume]').click();
+}
+async function chord(page:Page,...keys:string[]){
+ try{for(const code of keys)await page.keyboard.down(code);}
+ finally{for(const code of [...keys].reverse())await page.keyboard.up(code);}
+}
+for(const mode of ['modern','classic'] as const)test(mode+' lessons and battle footer follow rebound shortcuts and chords',async({page})=>{
+ await start(page);await page.keyboard.down('KeyD');await lesson(page,'jump');await page.keyboard.up('KeyD');
+ await page.keyboard.press('KeyW');await lesson(page,'double');
+ await page.waitForFunction(()=>{const f=(window as any).__ARENA__.engine.fighters[0];return !f.grounded&&f.jumpCount===1&&f.vy>=-2;});
+ await page.keyboard.press('KeyW');await lesson(page,'punch');await page.keyboard.press('KeyJ');await lesson(page,'ranged');await ready(page);
+ await page.keyboard.press('KeyK');await lesson(page,'down');await ready(page);
+ const hint=page.locator('#tutorial .lesson-copy'),footer=page.locator('#battle-combos');
+ await changeKeys(page,mode,false);await expect(hint).toContainText('Q 或 S + K');
+ await expect(footer).toContainText('Q / S + K');await expect(footer).toContainText('R / S + (A / D) + K');
+ await changeKeys(page,mode,true);await expect(hint).toContainText('X 或 I + ;');
+ await expect(footer).toContainText('X / I + ;');await expect(footer).toContainText('Z / I + (O / L) + ;');
+ await chord(page,'KeyI','Semicolon');await lesson(page,'super');await ready(page);
+ await expect(hint).toContainText('Z 或 I + (O / L) + ;');
+ await page.setViewportSize({width:390,height:844});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+ await page.screenshot({path:dir+'/'+mode+'-rebound-narrow.png',fullPage:true});
+ await chord(page,'KeyI','KeyL','Semicolon');await lesson(page,'shield');
 });
 test.describe('ultimate touch shortcut',()=>{
  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});

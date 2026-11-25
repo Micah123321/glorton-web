@@ -1,5 +1,5 @@
 import {idleInput, type CharacterId, type StageId, type MatchConfig, type ControlInput} from './game/model';
-export const ONLINE_VERSION='glorton-online-7';
+export const ONLINE_VERSION='glorton-online-8';
 export const DEFAULT_CPU_LEVEL=5;
 export function validCpuLevel(value:unknown):value is number {return Number.isInteger(value)&&Number(value)>=1&&Number(value)<=20;}
 export const INPUT_GRACE_MS=100;

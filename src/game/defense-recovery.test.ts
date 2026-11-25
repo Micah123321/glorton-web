@@ -74,8 +74,13 @@ for(const rate of [25,STEP_MS]) {
   const e=arena(rate),f=e.fighters[1],p=e.platforms[0];
   f.x=p.x+p.width+14-0.1;bullet(e);tick(e,{shield:true});
   assert.equal(f.state,'shield');assert.equal(f.damage,0);assert.ok(f.vx>0);
-  while((memory(e).defenseLockMs??0)>rate+1e-7)tick(e);
-  assert.equal(f.grounded,false);assert.equal(f.state,'shield');assert.ok((memory(e).defenseLockMs??0)>0);
+  while((memory(e).defenseLockMs??0)>rate+1e-7){
+   const wasAir=!f.grounded,shield=f.shield;tick(e);
+   if(!f.grounded){assert.equal(f.state,'air');if(wasAir)assert.ok(f.shield>=shield);}
+  }
+  assert.equal(f.grounded,false);assert.equal(f.state,'air');assert.ok((memory(e).defenseLockMs??0)>0);
+  const shield=f.shield,lock=memory(e).defenseLockMs!;tick(e,{shield:true});
+  assert.equal(f.state,'air');assert.ok(f.shield>=shield);close(memory(e).defenseLockMs??0,Math.max(0,lock-rate));
   tick(e,{left:true,special:true,upModifier:true});
   assert.equal(f.action,'upSpecial');assert.equal(memory(e).defenseLockMs,0);assert.ok(f.vx<0);
   let landed=false;for(let i=0;i<120;i++){tick(e,{left:f.x>880});if(f.grounded){landed=true;break;}}

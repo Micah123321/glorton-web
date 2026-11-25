@@ -276,16 +276,16 @@ for (const rate of [STEP_MS, 25]) {
     }
 
     for (const character of ['strawberry', 'trash', 'default'] as const) {
-      test(`${character} ground-only lower skill rejects airborne input without cooldown, fast fall or action lock, ${label}`, () => {
+      test(`${character} lower skill starts in the air, preserves ascent and spends cooldown, ${label}`, () => {
         const e = fixture(character, rate), owner = e.fighters[0];
-        Object.assign(owner, {y:50, facing, vy:-2, grounded:false, platformId:null, state:'air'});
+        Object.assign(owner, {y:50, facing, vy:-2, grounded:false, platformId:null, state:'air',jumpCount:2,upSpecialReady:false});
         tick(e, {special:true, down:true, downModifier:true, superDirection:0});
-        assert.equal(owner.action, 'none');
-        assert.equal(owner.downSpecialCooldownMs, 0);
-        assert.ok(owner.vy < 0, 'rejected cast must preserve upward movement');
-        assert.equal(e.effects.some(effect => effect.kind === 'downCast'), false);
-        tick(e, {punch:true});
-        assert.equal(owner.action, 'airPunch', 'the next attack remains available');
+        assert.equal(owner.action, 'downSpecial');
+        assert.equal(owner.downSpecialCooldownMs, DOWN_SPECIALS[character].cooldownMs);
+        assert.ok(owner.vy < 0);
+        assert.equal(owner.jumpCount,2);
+        assert.equal(owner.upSpecialReady,false);
+        assert.equal(e.effects.some(effect => effect.kind === 'downCast'), true);
         const grounded = fixture(character, rate);
         tick(grounded, {special:true, down:true, downModifier:true, superDirection:0});
         assert.equal(grounded.fighters[0].action, 'downSpecial');
@@ -411,15 +411,15 @@ for (const rate of [STEP_MS, 25]) {
     });
   }
 
-  test('ground skill loses support during windup without emitting or consuming cooldown, rate=' + rate, () => {
+  test('losing support during lower-skill windup still emits and retains cooldown, rate=' + rate, () => {
     for (const character of ['strawberry', 'trash', 'default'] as const) {
       const e=fixture(character,rate),owner=e.fighters[0];
       tick(e,{special:true,downModifier:true,superDirection:0});
       Object.assign(owner,{y:20,grounded:false,platformId:null,vy:-2});
       runUntil(e,250);
-      assert.equal(e.specialFields.length,0);
-      assert.equal(owner.action,'none');
-      assert.equal(owner.downSpecialCooldownMs,0);
+      assert.equal(e.specialFields.length,1);
+      assert.equal(owner.action,'downSpecial');
+      assert.ok(owner.downSpecialCooldownMs>DOWN_SPECIALS[character].cooldownMs-300);
     }
   });
 

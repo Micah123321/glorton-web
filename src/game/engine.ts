@@ -3,7 +3,7 @@ import {SUPER_CINEMATIC_MS} from './super-cues';
 import type { Action, CharacterId, CombatEvent, ControlInput, Effect, Explosion, Fighter, Item, ItemKind, MatchConfig, Platform, Projectile, ProjectileVolley, Ranking, SpecialField, SuperAttack, SuddenDeathState } from './model';
 import { getStage, platformsAt } from './stage';
 import {planPlatformRoute,type NavigationRoute} from './ai-navigation';
-import { DEFENSE, HIT_REACTION, SUPER_TEMPO, shieldCost, hitstunDuration, KNOCKDOWN, BOOM_TRIGGER_COOLDOWN_MS, MOVEMENT_SPEED_SCALE, actionSpeed, COFFEE_SPECIAL, GROUND_DOWN_SPECIALS, DOWN_SPECIALS, SUPER_SPECIALS, SUPER_KNOCKBACK_SCALE, STRAWBERRY_BEAM, TRASH_SCATTER, PENCIL_FAN_MAX_HITS, SWORD_RAIN, ITEM_SPAWNS, PEACH_ROCKET_SOCKET, PROJECTILE_RULES, SPECIAL_SHOTS, UPPER_MOTION, UPPER_ATTACKS } from './combat-rules';
+import { DEFENSE, HIT_REACTION, SUPER_TEMPO, shieldCost, hitstunDuration, KNOCKDOWN, BOOM_TRIGGER_COOLDOWN_MS, MOVEMENT_SPEED_SCALE, actionSpeed, COFFEE_SPECIAL, AIR_DOWN_SPECIAL, UPPERCUT_JUMP_WINDOW_MS, DOWN_SPECIALS, SUPER_SPECIALS, SUPER_KNOCKBACK_SCALE, STRAWBERRY_BEAM, TRASH_SCATTER, PENCIL_FAN_MAX_HITS, SWORD_RAIN, ITEM_SPAWNS, PEACH_ROCKET_SOCKET, PROJECTILE_RULES, SPECIAL_SHOTS, UPPER_MOTION, UPPER_ATTACKS } from './combat-rules';
 
 // Independent TS implementation. Coordinates are feet positions, velocities are per 25ms step.
 // Legacy movement 4, gravity .5 and jumps -9; defense tuning lives in combat-rules.
@@ -26,7 +26,7 @@ const WINDOWS: Partial<Record<Action, readonly [number, number]>> = {
   special: [9, 14], upSpecial: [3, 9], getup: [3, 7],
 };
 interface Hit { attacker: Fighter; victim: Fighter; damage: number; power: number; angle: number; force?: boolean; electricMs?: number; volley?: ProjectileVolley; volleyHits?:number; melee?:boolean; knockbackScale?:number; superHit?:boolean }
-interface Memory { previous: ControlInput; downMs: number; getupRequested?:boolean; boomReadyAtMs?:number; aiShieldUntilMs?:number; shieldBroken: boolean; defenseLockMs?:number; shieldBreakMs?:number; creditExpiresMs?:number; launchSpeed?:number; diOffset?:number; lastSuperCastMs?:number; navigation?:NavigationRoute; navigationRetryMs?:number; recoveryPlatformId?:string; buffered?:{punch:boolean;special:boolean;jump:boolean;shield?:boolean;dodgeDirection?:-1|0|1;superPressed?:boolean;upModifier:boolean;downModifier:boolean;superDirection:-1|0|1;expiresMs:number}; travelX?: number; travelY?: number; nextVy?: number }
+interface Memory { previous: ControlInput; downMs: number; groundJumpAtMs?:number; getupRequested?:boolean; boomReadyAtMs?:number; aiShieldUntilMs?:number; shieldBroken: boolean; defenseLockMs?:number; shieldBreakMs?:number; creditExpiresMs?:number; launchSpeed?:number; diOffset?:number; lastSuperCastMs?:number; navigation?:NavigationRoute; navigationRetryMs?:number; recoveryPlatformId?:string; buffered?:{punch:boolean;special:boolean;jump:boolean;shield?:boolean;dodgeDirection?:-1|0|1;superPressed?:boolean;upModifier:boolean;downModifier:boolean;superDirection:-1|0|1;expiresMs:number}; travelX?: number; travelY?: number; nextVy?: number }
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 type SnapshotProjectile = Omit<Projectile, 'volley'> & { volleyId?: number };
@@ -311,6 +311,7 @@ export class ArenaEngine {
       mem.defenseLockMs = subtract(mem.defenseLockMs??0,this.stepMs);
       mem.shieldBreakMs = subtract(mem.shieldBreakMs??0,this.stepMs);
       if(mem.creditExpiresMs!==undefined&&this.timeMs+TIME_EPSILON>=mem.creditExpiresMs){fighter.lastAttacker=null;mem.creditExpiresMs=undefined;}
+      if(fighter.state==='shield'&&!fighter.grounded)fighter.state='air';
       controls[fighter.id]=this.bufferedControl(fighter,controls[fighter.id]);
       fighter.invulnerableMs = subtract(fighter.invulnerableMs, this.stepMs);
       fighter.dropMs = subtract(fighter.dropMs, this.stepMs);
@@ -362,6 +363,7 @@ export class ArenaEngine {
       if (!this.isOpponent(attacker,victim)||attacker.stocks<=0||victim.stocks<=0||grabbed.has(attacker.id)||grabbed.has(victim.id)||attacker.stunMs>0||victim.stunMs>0||!(['punch','runPunch'] as Action[]).includes(attacker.action)||(victim.voidMs??0)>0||victim.state==='thrown'||victim.state==='grabbed') continue;
       this.start(attacker,'backThrow');attacker.targetId=victim.id;this.releaseGrab(victim);
       victim.action='none';victim.actionMs=victim.actionFrame=0;victim.state='grabbed';victim.vx=victim.vy=0;victim.grounded=false;victim.platformId=null;
+      this.memory[victim.id].groundJumpAtMs=undefined;
       grabbed.add(attacker.id);grabbed.add(victim.id);
     }
     for (const fighter of this.fighters) {
@@ -405,6 +407,7 @@ export class ArenaEngine {
         if (Math.abs(platform.dx) > 50 || Math.abs(platform.dy) > 50) {
           fighter.grounded = false;
           fighter.platformId = null;
+          if(fighter.state==='shield')fighter.state='air';
           continue;
         }
         fighter.x += platform.dx;
@@ -537,7 +540,6 @@ export class ArenaEngine {
         if((fighter.superSpecialCooldownMs??0)<=0){fighter.facing=superDirection;this.startSuper(fighter);}
         return;
       }
-      if (GROUND_DOWN_SPECIALS.includes(fighter.character) && !fighter.grounded) return;
       if (fighter.downSpecialCooldownMs <= 0) {
         fighter.downSpecialCooldownMs = DOWN_SPECIALS[fighter.character].cooldownMs;
         this.start(fighter, 'downSpecial');
@@ -573,7 +575,8 @@ export class ArenaEngine {
       return;
     }
     if (pressed('punch')) {
-      if(input.upModifier&&fighter.grounded)this.start(fighter,'uppercut');
+      const freshGroundJump=mem.groundJumpAtMs!==undefined&&fighter.jumpCount===1&&this.timeMs-mem.groundJumpAtMs<=UPPERCUT_JUMP_WINDOW_MS+TIME_EPSILON;
+      if(input.upModifier&&(fighter.grounded||freshGroundJump))this.start(fighter,'uppercut');
       else {
         if(input.upModifier&&input.jump&&!fighter.grounded)this.tryJump(fighter);
         this.start(fighter,!fighter.grounded?'airPunch':Math.abs(fighter.vx)>0?'runPunch':'punch');
@@ -586,12 +589,14 @@ export class ArenaEngine {
 
   private tryJump(fighter:Fighter):void {
     if(!fighter.grounded&&!(fighter.jumpCount===1&&fighter.vy+TIME_EPSILON>=-3))return;
+    this.memory[fighter.id].groundJumpAtMs=fighter.grounded?this.timeMs:undefined;
     fighter.jumpCount=fighter.grounded?1:2;fighter.grounded=false;fighter.platformId=null;fighter.vy=-9;
     this.emit({kind:'jump',player:fighter.id,x:fighter.x,y:fighter.y});
     this.effect('jump',fighter.x,fighter.y,250);
   }
 
   private start(fighter: Fighter, action: Action): void {
+    this.memory[fighter.id].groundJumpAtMs=undefined;
     fighter.action = action;
     fighter.state = action === 'dodge' ? 'dodge' : 'attack';
     fighter.actionMs = 0;
@@ -675,17 +680,21 @@ export class ArenaEngine {
     const oldX = fighter.x;
     const oldY = fighter.y;
     const mem = this.memory[fighter.id];
-    let nextVy = mem.nextVy;
+    const slowFall=!fighter.grounded&&fighter.action==='downSpecial'&&fighter.state==='attack'&&fighter.stunMs<=0;
+    const maxFallSpeed=slowFall?AIR_DOWN_SPECIAL.maxFallSpeed:6;
+    if(slowFall)fighter.vy=Math.min(fighter.vy,maxFallSpeed);
+    let nextVy = slowFall?undefined:mem.nextVy;
     const pull = this.vortexPull(fighter);
     let x = oldX + (mem.travelX ?? fighter.vx * this.dt) + pull * this.dt;
-    const accelerating = this.dt !== 1 && !fighter.grounded && fighter.vy < 6;
+    const accelerating = (slowFall||this.dt !== 1) && !fighter.grounded && fighter.vy < maxFallSpeed;
     const gravity=getStage(this.config.stage).gravity??0.5;
-    const gravityTime = accelerating ? Math.min(this.dt, (6 - fighter.vy) / gravity) : 0;
+    const gravityTime = accelerating ? Math.min(this.dt, (maxFallSpeed - fighter.vy) / gravity) : 0;
     // Fractional explicit-Euler steps preserve the 25ms jump arc, not just velocity.
     const travelY = accelerating
-      ? fighter.vy * gravityTime + gravity * 0.5 * gravityTime * (gravityTime - 1) + 6 * (this.dt - gravityTime)
+      ? fighter.vy * gravityTime + gravity * 0.5 * gravityTime * (gravityTime - 1) + maxFallSpeed * (this.dt - gravityTime)
       : fighter.vy * this.dt;
-    let y = oldY + (mem.travelY ?? travelY);
+    // Apply the cap to displacement too; cached up-special motion must not bypass it.
+    let y = oldY + (slowFall?travelY:mem.travelY ?? travelY);
     // Swept, axis-separated solid collision prevents tunnelling at high knockback.
     for (const p of this.platforms) {
       if (p.oneWay || oldY <= p.y + 0.01 || oldY - HEIGHT >= p.y + p.height) continue;
@@ -728,6 +737,7 @@ export class ArenaEngine {
       fighter.grounded = true;
       fighter.platformId = floor.id;
       mem.recoveryPlatformId = undefined;
+      mem.groundJumpAtMs = undefined;
       fighter.vy = 0;
       fighter.jumpCount = 0;
       if (fighter.action !== 'upSpecial') fighter.upSpecialReady = true;
@@ -738,8 +748,9 @@ export class ArenaEngine {
       if (fighter.grounded && fighter.jumpCount === 0) fighter.jumpCount = 1;
       fighter.grounded = false;
       fighter.platformId = null;
+      if(fighter.state==='shield')fighter.state='air';
       if (nextVy !== undefined) fighter.vy = nextVy;
-      else if (fighter.vy !== 8) fighter.vy = Math.min(6, fighter.vy + gravity * this.dt);
+      else if (slowFall||fighter.vy !== 8) fighter.vy = Math.min(maxFallSpeed, fighter.vy + gravity * this.dt);
     }
   }
 
@@ -1097,17 +1108,16 @@ export class ArenaEngine {
     const rule=DOWN_SPECIALS[owner.character];
     if(owner.actionMs+TIME_EPSILON<rule.windupMs) return;
     if(!owner.fired) {
-      if(GROUND_DOWN_SPECIALS.includes(owner.character)&&!owner.grounded){
-        owner.downSpecialCooldownMs=0;this.finishAction(owner);return;
-      }
       owner.fired=true;
       this.emit({kind:'shoot',player:owner.id,x:owner.x,y:owner.y-20});
       if(owner.character==='aubergine') {
         this.startSwordRain(owner,false);
       } else if(owner.character!=='coffee') {
         const kind:SpecialField['kind']=owner.character==='strawberry'?'thorns':owner.character==='peach'?'peachBomb':owner.character==='trash'?'vortex':'electric';
-        const y=owner.y-(kind==='thorns'?0:kind==='peachBomb'?8:20);
-        const platform=kind==='peachBomb'?undefined:this.platforms.find(p=>p.id===owner.platformId);
+        const platform=kind==='thorns'
+          ?this.platforms.filter(p=>owner.x>=p.x&&owner.x<=p.x+p.width&&p.y>=owner.y&&p.y-owner.y<=AIR_DOWN_SPECIAL.strawberryReach).sort((a,b)=>a.y-b.y)[0]
+          :kind!=='peachBomb'&&owner.grounded?this.platforms.find(p=>p.id===owner.platformId):undefined;
+        const y=kind==='thorns'?(platform?.y??owner.y):owner.y-(kind==='peachBomb'?8:20);
         this.specialFields.push({id:++this.serial,kind,owner:owner.id,x:owner.x,y,facing:owner.facing,ageMs:0,lifeMs:rule.durationMs,hitIds:[],platformId:platform?.id??null,offsetX:owner.x-(platform?.x??0),offsetY:y-(platform?.y??0),vx:kind==='peachBomb'?owner.facing*2:0,vy:kind==='peachBomb'?-1.5:0});
       }
     }
@@ -1255,6 +1265,7 @@ export class ArenaEngine {
     const reaction=this.memory[victim.id];
     if(attacker.id>=0&&this.isOpponent(attacker,victim))reaction.creditExpiresMs=undefined;
     reaction.defenseLockMs=0;
+    reaction.groundJumpAtMs=undefined;
     reaction.diOffset=0;
     victim.upSpecialReady = true;
     victim.action = 'none';
@@ -1276,6 +1287,7 @@ export class ArenaEngine {
 
   private breakShield(fighter: Fighter): void {
     this.memory[fighter.id].shieldBroken = true;
+    this.memory[fighter.id].groundJumpAtMs=undefined;
     this.releaseGrab(fighter);
     fighter.action = 'none';
     fighter.actionMs = fighter.actionFrame = 0;
@@ -1678,6 +1690,7 @@ export class ArenaEngine {
     // A lost stock preserves elapsed cooldown; only an explicit tutorial reset refreshes skills.
     if(!preserveCooldown){fighter.downSpecialCooldownMs=0;fighter.superSpecialCooldownMs=0;}
     this.memory[fighter.id].buffered=undefined;
+    this.memory[fighter.id].groundJumpAtMs=undefined;
     this.memory[fighter.id].shieldBroken = false;
     this.memory[fighter.id].defenseLockMs=0;
     this.memory[fighter.id].creditExpiresMs=undefined;

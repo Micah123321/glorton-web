@@ -79,7 +79,7 @@ test('holding special never auto recasts after cooldown; a new press works',()=>
  step(e,STEP_MS);cast(e);assert.equal(a.action,'downSpecial');
 });
 test('all six skills preserve air jumps and never restore up-special availability',()=>{
- for(const c of characters){const e=match(c),a=e.fighters[0];Object.assign(a,{y:20,grounded:false,platformId:null,jumpCount:2,upSpecialReady:false});cast(e);assert.equal(a.action,['strawberry','trash','default'].includes(c)?'none':'downSpecial');assert.equal(a.upSpecialReady,false);assert.equal(a.jumpCount,2);}
+ for(const c of characters){const e=match(c),a=e.fighters[0];Object.assign(a,{y:20,grounded:false,platformId:null,jumpCount:2,upSpecialReady:false});cast(e);assert.equal(a.action,'downSpecial');assert.equal(a.downSpecialCooldownMs,DOWN_SPECIALS[c].cooldownMs);assert.equal(a.upSpecialReady,false);assert.equal(a.jumpCount,2);}
 });
 test('windup can be interrupted without releasing a skill or refunding cooldown',()=>{
  const e=match('peach');e.fighters[1].x=530;e.fighters[1].facing=-1;step(e,STEP_MS,{down:true,special:true},{punch:true});step(e,240,{},{});

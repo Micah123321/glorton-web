@@ -815,7 +815,7 @@ test('all six characters retain finite state in a deterministic four-player matc
       for(const item of e.items) for(const key of ['x','y','vx','vy','ageMs'] as const) assert.ok(Number.isFinite(item[key]),key);
       assert.ok(e.events.length<=128&&e.effects.length<=128&&e.projectiles.length<100&&e.items.length<=16);
     }
-    assert.ok(cutInSteps>0);assert.equal(e.timeMs,Math.round((3600-cutInSteps)*STEP_MS));assert.equal(e.phase,'playing');
+    assert.ok(cutInSteps>0);assert.ok(Math.abs(e.timeMs-(3600-cutInSteps)*STEP_MS)<1e-7);assert.equal(e.phase,'playing');
   }
 });
 
