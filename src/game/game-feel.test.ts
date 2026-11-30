@@ -6,7 +6,7 @@ import {idleInput, type CharacterId, type ControlInput, type Fighter} from './mo
 const characters:CharacterId[] = ['strawberry','peach','trash','coffee','default','aubergine'];
 const rates = [25, 1000 / 60];
 // Acceptance values in world units per 100ms, independent of production scale constants.
-const travel:Record<CharacterId,number> = {strawberry:19.2,peach:19.2,trash:15.36,coffee:26.88,default:19.2,aubergine:23.04};
+const travel:Record<CharacterId,number> = {strawberry:19.2,peach:19.2,trash:15.36,coffee:24,default:19.2,aubergine:23.04};
 const durations = {punch:160,runPunch:320,airPunch:800/3,uppercut:560/3} as const;
 const near = (actual:number, expected:number, message='') => assert.ok(Math.abs(actual-expected)<1e-6, message+' '+actual+' != '+expected);
 
@@ -41,7 +41,7 @@ for(const rate of rates) {
           const x=f.x;
           for(let i=0;i<Math.round(100/rate);i++) tick(e,direction(facing));
           near((f.x-x)*facing,travel[character]);
-          assert.equal(f.facing,facing);
+          assert.equal(f.facing,mode==='special'?1:facing);
           if(mode==='airPunch'||mode==='special') assert.equal(f.action,mode);
         }
       });
@@ -62,7 +62,7 @@ for(const rate of rates) {
         assert.ok(f.x<x,'movement resumes immediately after recovery');
       });
     }
-    test('specials turn immediately without changing recovery lift: '+character+' '+rate,()=>{
+    test('only up special turns during casting without changing recovery lift: '+character+' '+rate,()=>{
       for(const action of ['special','upSpecial','downSpecial'] as const) {
         const e=arena(character,rate), baseline=arena(character,rate);
         const input:Partial<ControlInput>={special:true,...(action==='upSpecial'?{upModifier:true}:{}),...(action==='downSpecial'?{downModifier:true,superDirection:0 as const}:{})};
@@ -70,7 +70,7 @@ for(const rate of rates) {
         const f=e.fighters[0], original=baseline.fighters[0];
         tick(e,{left:true}); tick(baseline);
         assert.equal(f.action,action);
-        assert.equal(f.facing,-1);
+        assert.equal(f.facing,action==='upSpecial'?-1:1);
         near(f.y,original.y); near(f.vy,original.vy);
         near(f.actionMs,original.actionMs);
         near(f.downSpecialCooldownMs,original.downSpecialCooldownMs);
@@ -78,7 +78,7 @@ for(const rate of rates) {
         assert.equal(f.facing,1);
       }
     });
-    test('super freeze permits caster turning but pauses world and cooldowns: '+character+' '+rate,()=>{
+    test('super freeze locks caster direction and pauses world and cooldowns: '+character+' '+rate,()=>{
       const e=arena(character,rate); cast(e);
       assert.ok(frozen(e));
       const f=e.fighters[0], before={x:f.x,y:f.y,vx:f.vx,vy:f.vy,actionMs:f.actionMs,down:f.downSpecialCooldownMs,super:f.superSpecialCooldownMs,time:e.timeMs};
@@ -87,7 +87,7 @@ for(const rate of rates) {
       let frames=0;
       while(frozen(e)&&frames<40) {
         tick(e,{left:true}); frames++;
-        assert.equal(f.facing,-1);
+        assert.equal(f.facing,1);
         assert.deepEqual({x:f.x,y:f.y,vx:f.vx,vy:f.vy,actionMs:f.actionMs,down:f.downSpecialCooldownMs,super:f.superSpecialCooldownMs,time:e.timeMs},before);
         assert.deepEqual(e.projectiles,projectiles);
         assert.deepEqual(e.superAttacks.map(a=>a.ageMs),ages);
@@ -96,13 +96,14 @@ for(const rate of rates) {
       assert.equal(frozen(e),false);
       tick(e); near(e.timeMs,before.time+rate);
     });
-    test('turning during a super cut-in survives JSON replay: '+character+' '+rate,()=>{
+    test('locked direction during a super cut-in survives JSON replay: '+character+' '+rate,()=>{
       const original=arena(character,rate); cast(original); tick(original,{left:true});
       const restored=arena(character,rate);
       restored.importState(JSON.parse(JSON.stringify(original.exportState())));
       for(let frame=0;frame<100;frame++) {
         const input:Partial<ControlInput>=frame<12?{left:true}:frame<24?{right:true}:frame===75?{punch:true}:{};
         tick(original,input); tick(restored,input);
+        if(original.fighters[0].action==='superSpecial') assert.equal(original.fighters[0].facing,1);
         assert.equal(restored.stateHash(),original.stateHash(),'replay frame '+frame);
       }
     });
@@ -119,11 +120,11 @@ for(const rate of rates) {
   });
 
   for(const character of ['peach','trash','coffee','default','aubergine'] as const) {
-    for(const facing of [-1,1] as const) test('ordinary projectile follows windup turn and keeps launch direction: '+character+' '+facing+' '+rate,()=>{
+    for(const facing of [-1,1] as const) test('ordinary projectile locks windup and keeps launch direction: '+character+' '+facing+' '+rate,()=>{
       const e=arena(character,rate), f=e.fighters[0]; f.facing=facing===1?-1:1;
-      tick(e,{special:true});
+      tick(e,{special:true,...direction(facing)});
       assert.equal(e.projectiles.length,0);
-      tick(e,direction(facing)); assert.equal(f.facing,facing);
+      tick(e,direction(facing===1?-1:1)); assert.equal(f.facing,facing);
       until(e,()=>e.projectiles.length>0);
       const shots=[...e.projectiles];
       assert.ok(shots.every(p=>p.vx*facing>0));
@@ -137,60 +138,62 @@ for(const rate of rates) {
     });
   }
 
-  test('coffee down dash reverses on input without changing dash speed or cooldown: '+rate,()=>{
+  test('coffee down dash locks direction without changing dash speed or cooldown: '+rate,()=>{
     const e=arena('coffee',rate), f=e.fighters[0];
     tick(e,{special:true,downModifier:true,superDirection:0});
     until(e,()=>f.vx>0);
     const x=f.x, cooldown=f.downSpecialCooldownMs;
     tick(e,{left:true});
-    assert.equal(f.facing,-1); assert.ok(f.x<x); near(f.vx,-12);
+    assert.equal(f.facing,1); assert.ok(f.x>x); near(f.vx,12);
     near(f.downSpecialCooldownMs,cooldown-rate);
     const left=f.x; tick(e,{right:true}); assert.ok(f.x>left); near(f.vx,12);
   });
 
-  test('electric super dash follows freeze turn and reverses mid-dash: '+rate,()=>{
+  test('electric super dash locks direction through freeze and mid-dash input: '+rate,()=>{
     const e=arena('default',rate), f=e.fighters[0]; cast(e); thaw(e,{left:true});
-    const x=f.x; tick(e); assert.ok(f.x<x);
-    const left=f.x; tick(e,{right:true}); assert.ok(f.x>left);
+    const x=f.x; tick(e,{left:true}); assert.ok(f.x>x); assert.equal(f.facing,1);
+    const next=f.x; tick(e,{right:true}); assert.ok(f.x>next);
     assert.equal(f.action,'superSpecial');
   });
 
-  test('coffee super charge follows turn but released bomb remains independent: '+rate,()=>{
+  test('coffee super charge locks direction and released bomb remains independent: '+rate,()=>{
     const e=arena('coffee',rate); cast(e); thaw(e,{left:true});
     const bomb=e.superAttacks.find(a=>a.kind==='coffeeBomb'); assert.ok(bomb?.charging);
     tick(e,{right:true}); assert.equal(e.fighters[0].facing,1);
-    tick(e,{left:true});
+    tick(e,{left:true}); assert.equal(e.fighters[0].facing,1);
     until(e,()=>!bomb.charging);
-    assert.ok(bomb.vx<0); const x=bomb.x, vx=bomb.vx;
-    tick(e,{right:true}); assert.equal(e.fighters[0].facing,1);
-    near(bomb.vx,vx); assert.ok(bomb.x<x);
+    assert.ok(bomb.vx>0); const x=bomb.x, vx=bomb.vx;
+    tick(e,{left:true}); assert.equal(e.fighters[0].facing,1);
+    near(bomb.vx,vx); assert.ok(bomb.x>x);
   });
 
-  test('strawberry super beam turns its live hit area to the opposite side: '+rate,()=>{
+  test('strawberry super beam keeps its live hit area on the starting side: '+rate,()=>{
     const e=arena('strawberry',rate); cast(e); thaw(e);
     const target=e.fighters[1]; Object.assign(target,{x:470,y:200,invulnerableMs:0});
     tick(e,{left:true});
-    assert.equal(e.fighters[0].facing,-1);
-    assert.equal(target.damage,34,'left-side target must be struck by the redirected beam');
+    assert.equal(e.fighters[0].facing,1);
+    assert.equal(target.damage,0,'left-side target must stay outside the locked beam');
+    target.x=630; tick(e,{left:true});
+    assert.equal(target.damage,34,'right-side target must be struck by the locked beam');
   });
 
-  test('aubergine super locks later waves to the first wave direction after turning: '+rate,()=>{
+  test('aubergine super locks every wave to the starting direction despite opposite input: '+rate,()=>{
     const e=arena('aubergine',rate); cast(e); thaw(e);
     until(e,()=>e.projectiles.some(p=>p.rainSuper));
     const first=e.projectiles.filter(p=>p.rainSuper), ids=new Set(first.map(p=>p.id));
     assert.equal(first.length,5); assert.ok(first.every(p=>p.vx>0));
     const oldX=first.map(p=>p.x);
-    tick(e,{left:true}); assert.equal(e.fighters[0].facing,-1);
+    tick(e,{left:true}); assert.equal(e.fighters[0].facing,1);
     for(let i=0;i<first.length;i++) {assert.ok(first[i].vx>0); assert.ok(first[i].x>oldX[i]);}
     until(e,()=>e.projectiles.some(p=>p.rainSuper&&!ids.has(p.id)));
     const next=e.projectiles.filter(p=>p.rainSuper&&!ids.has(p.id));
     assert.equal(next.length,5); assert.ok(next.every(p=>p.vx>0));
   });
 
-  test('stun suppresses aim while an attackers impact pause still accepts aim: '+rate,()=>{
+  test('ordinary special stays direction-locked during stun and attacker impact pause: '+rate,()=>{
     for(const lock of ['stunMs','hitstopMs'] as const) {
       const e=arena('peach',rate), f=e.fighters[0]; tick(e,{special:true});
-      f[lock]=100; tick(e,{left:true}); assert.equal(f.facing,lock==='stunMs'?1:-1);
+      f[lock]=100; tick(e,{left:true}); assert.equal(f.facing,1);
     }
   });
 }
@@ -199,7 +202,7 @@ for(const rate of rates)test('electric dash retains full 420-unit reach after it
  const e=arena('default',rate),f=e.fighters[0];Object.assign(f,{x:250});cast(e);thaw(e);until(e,()=>!e.superAttacks.some(a=>a.kind==='electricDash'));near(f.x,670);
 });
 test('old movement-rules snapshots are rejected explicitly',()=>{const e=arena('peach',rates[0]),state=e.exportState();assert.throws(()=>e.importState(JSON.parse(JSON.stringify({...state,version:1}))),/Incompatible/);});
-test('airborne ordinary beam visual follows its turning hit origin',()=>{const e=arena('strawberry',rates[1]),f=e.fighters[0];airborne(f);tick(e,{special:true});until(e,()=>e.effects.some(f=>f.kind==='beam'));tick(e,{left:true});for(let i=0;i<2;i++){const beam=e.effects.find(f=>f.kind==='beam')!;near(beam.x,f.x-20);near(beam.y,f.y-24);assert.equal(beam.facing,-1);tick(e);}});
+test('airborne ordinary beam visual follows movement with its starting direction',()=>{const e=arena('strawberry',rates[1]),f=e.fighters[0];airborne(f);tick(e,{special:true});until(e,()=>e.effects.some(f=>f.kind==='beam'));tick(e,{left:true});for(let i=0;i<2;i++){const beam=e.effects.find(f=>f.kind==='beam')!;near(beam.x,f.x+20);near(beam.y,f.y-24);assert.equal(beam.facing,1);tick(e);}});
 
 test('40Hz and 60Hz movement and jump arcs agree after equal elapsed time',()=>{
   for(const character of characters) {

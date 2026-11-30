@@ -160,3 +160,17 @@ test('a missing remote input stalls the visual frontier until authority fills th
 test('same-batch authority prevents a superseded relay from causing redundant replay',()=>{
  const s=new RollbackSession(arena(),0);s.advance(idleInput());s.confirmBatch([{frame:1,inputs:[idleInput(),idleInput()]}],[{frame:1,seat:1,input:{...idleInput(),right:true}}]);assert.equal(s.rollbackCount,0);assert.equal(s.relayedFrames,0);
 });
+
+for(const key of ['superHeld','aimUp','aimDown'] as const)test('rollback corrects relayed '+key+' changes and predicts its release',()=>{
+ const engine=arena(),session=new RollbackSession(engine,0),held={...idleInput(),[key]:true};session.advance(idleInput());session.advance(idleInput());
+ session.confirmBatch([],[{frame:1,seat:1,input:held}]);assert.equal(session.rollbackCount,1);assert.equal(engine.exportState().memory[1].previous[key],true);
+ session.confirmBatch([],[{frame:2,seat:1,input:idleInput()}]);assert.equal(session.rollbackCount,2);assert.ok(!engine.exportState().memory[1].previous[key]);
+ session.advance(idleInput());assert.ok(!engine.exportState().memory[1].previous[key]);
+ session.confirm(3,[idleInput(),held]);assert.equal(session.rollbackCount,3);assert.equal(engine.exportState().memory[1].previous[key],true);
+});
+test('snapshot recovery restores physical holds and replays future local releases without new false fields',()=>{
+ const server=arena(),session=new RollbackSession(arena(),0),held={...idleInput(),superHeld:true,aimUp:true,aimDown:true};server.step([held,held]);const state=json(server);
+ session.advance(held);session.advance(idleInput());session.applySnapshot(1,state);let previous=session.engine.exportState().memory;
+ for(const key of ['superHeld','aimUp','aimDown'] as const){assert.ok(!previous[0].previous[key]);assert.equal(previous[1].previous[key],true);}
+ session.confirm(2,[idleInput(),idleInput()]);previous=session.engine.exportState().memory;assert.deepEqual(previous.map(m=>m.previous),[idleInput(),idleInput()]);
+});

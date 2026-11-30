@@ -59,11 +59,11 @@ export const SPECIAL_SHOTS: Partial<Record<CharacterId, {frame:number;kind:Proje
 
 // Authored port skills; durations and cooldowns use simulation milliseconds.
 export const DOWN_SPECIALS: Record<CharacterId, {name:string;description:string;cooldownMs:number;frames:number;windupMs:number;durationMs:number;radius:number;damage:number;power:number;color:number}> = {
- strawberry:{name:'荆棘绽放',description:'向两侧展开荆棘；空中优先落在脚下120px内的平台，无平台则原地绽放。',cooldownMs:6000,frames:24,windupMs:180,durationMs:520,radius:100,damage:24,power:6,color:0xe75272},
- peach:{name:'蜜桃爆弹',description:'放下一枚延时爆弹，1.2 秒后爆炸，自身免伤。',cooldownMs:8000,frames:18,windupMs:180,durationMs:1550,radius:100,damage:30,power:8,color:0xffae72},
+ strawberry:{name:'荆棘绽放',description:'向两侧展开荆棘；空中优先落在脚下120px内的平台，无平台则原地绽放。',cooldownMs:6000,frames:24,windupMs:180,durationMs:520,radius:125,damage:24,power:6,color:0xe75272},
+ peach:{name:'蜜桃爆弹',description:'放下一枚爆弹，敌人触碰立即爆炸，否则1.2秒后引爆，自身免伤。',cooldownMs:8000,frames:18,windupMs:180,durationMs:1550,radius:100,damage:30,power:8,color:0xffae72},
  trash:{name:'废铁旋涡',description:'在身体中心释放旋涡，0.5秒后可自由追击；吸引敌人后震开，举盾可抵挡。',cooldownMs:7000,frames:15,windupMs:180,durationMs:1000,radius:90,damage:14,power:5,color:0x83b8a0},
  coffee:{name:'浓缩冲刺',description:'向前高速突进，以热咖啡尾迹撞开敌人。',cooldownMs:6000,frames:21,windupMs:120,durationMs:300,radius:42,damage:30,power:7,color:0xe2aa58},
- default:{name:'过载电场',description:'展开逐渐扩张的电场，电击并短暂麻痹敌人。',cooldownMs:7000,frames:24,windupMs:180,durationMs:900,radius:105,damage:20,power:4,color:0x69d9ff},
+ default:{name:'过载电场',description:'展开持续1.5秒、逐渐扩张的电场，电击并短暂麻痹敌人。',cooldownMs:7000,frames:24,windupMs:180,durationMs:1500,radius:105,damage:20,power:4,color:0x69d9ff},
  aubergine:{name:'天降飞剑',description:'在1.5秒内向前方降下两轮分散剑雨；每目标首剑28、后续每剑12，强力击退。',cooldownMs:6000,frames:24,windupMs:200,durationMs:SWORD_RAIN.durationMs,radius:160,damage:SWORD_RAIN.firstDamage,power:SWORD_RAIN.power,color:0xc594ed},
 };
 
@@ -75,7 +75,7 @@ export const SUPER_SPECIALS: Record<CharacterId, {name:string;description:string
  strawberry:{name:'扫天激光',description:'用0.5秒扫过前上方九十度，射程320；基础伤害34.5，实体地形遮挡。',cooldownMs:14000,damage:34.5,power:4,windupMs:0,durationMs:500,range:320,radius:19,color:0xff6088},
  peach:{name:'巨型火箭',description:'直线无重力火箭，撞击爆炸；基础伤害40.25。',cooldownMs:16000,damage:40.25,power:4.5,windupMs:0,durationMs:2400,range:1500,radius:24,color:0xffae72},
  default:{name:'雷霆突进',description:'向前突进420，撞敌触发电爆；基础伤害34.5，每目标一次。',cooldownMs:15000,damage:34.5,power:4,windupMs:0,durationMs:300,range:420,radius:24,color:0x69d9ff},
- trash:{name:'虚空烈焰',description:'锚定虚空一秒后向前喷火；基础伤害34.5，实体地形遮挡。',cooldownMs:16000,damage:34.5,power:4,windupMs:1000,durationMs:450,range:260,radius:55,color:0xff924f},
+ trash:{name:'虚空烈焰',description:'锚定虚空一秒后向前喷火；基础伤害34.5，实体地形遮挡。',cooldownMs:16000,damage:34.5,power:4,windupMs:1000,durationMs:450,range:260,radius:85,color:0xff924f},
  coffee:{name:'咖啡空袭',description:'升空约100后斜向下投弹；基础伤害40.25，爆炸半径110。',cooldownMs:15000,damage:40.25,power:4.5,windupMs:250,durationMs:2400,range:1400,radius:18,color:0xc98a51},
  aubergine:{name:'万剑横扫',description:'在1.5秒内沿水平方向发射三轮五行飞剑；每目标首剑41.4、后续每剑16.1。',cooldownMs:14000,damage:41.4,followupDamage:16.1,power:4,windupMs:0,durationMs:SWORD_RAIN.durationMs,range:1080,radius:5,color:0xc594ed},
 };

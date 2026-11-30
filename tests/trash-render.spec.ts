@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import fs from 'node:fs';
 async function trashMatch(page:any,four=false){
  await page.goto('/');await page.locator('[data-action="versus"]').click();
- await page.locator('[data-player="0"][data-character="trash"]').click();await page.locator('[data-player="1"][data-character="trash"]').click();
+ await page.locator('[data-player="0"][data-character="trash"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="trash"]').click();
  if(four)for(const seat of [2,3]){await page.locator('[data-slot="'+seat+'"][data-field="role"]').selectOption('human');await page.locator('[data-player="'+seat+'"][data-character="trash"]').click();}
  await page.locator('[data-action="map"]').click();if(four)await page.locator('[data-stage="b52"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const e=(window as any).__ARENA__?.engine;return e?.phase==='playing'&&e.timeMs>700;});

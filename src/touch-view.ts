@@ -1,4 +1,5 @@
 import './touch-controls.css';
+import type {FormDefinition} from './game/forms';
 
 const directions = [
   ['up', '向上 / 跳跃', '↑'],
@@ -22,11 +23,11 @@ function button([action, label, face]: Key): string {
   return `<button type="button" data-touch-action="${action}" aria-label="${label}" aria-pressed="false">${face}</button>`;
 }
 
-export function touchControlsView(seat: number, label: string): string {
+export function touchControlsView(seat: number, label: string, form?:FormDefinition): string {
   const player = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return `<section class="touch-controls" aria-label="触屏手柄" data-touch-seat="${seat}">
     <header class="touch-hint"><b>${player}</b> 终极技一键释放 · 方向键选方向<span> · 横屏体验更好</span></header>
     <div class="touch-directions" role="group" aria-label="方向">${directions.map(button).join('')}</div>
-    <div class="touch-attacks" role="group" aria-label="攻击与防御">${attacks.map(button).join('')}</div>
+    <div class="touch-attacks" role="group" aria-label="攻击与防御">${attacks.map(key=>{const [action,label,face]=key;const name=action==='downSpecial'?form?.downName:action==='superSpecial'?form?.ultimateName:undefined;if(!name)return button(key);return '<button type="button" data-touch-action="'+action+'" aria-label="'+label+'：'+name+'" aria-pressed="false" title="'+name+'">'+face+'<small>'+name+'</small></button>';}).join('')}</div>
   </section>`;
 }

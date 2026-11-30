@@ -2,7 +2,7 @@ import { ArenaEngine, type EngineSnapshot } from './game/engine';
 import { idleInput, type CombatEvent, type ControlInput } from './game/model';
 import { HISTORY_FRAMES, MAX_PREDICTION, predictInput } from './online-protocol';
 
-const INPUT_KEYS = ['left', 'right', 'down', 'shield', 'jump', 'punch', 'special', 'upModifier', 'downModifier', 'superDirection', 'punchPressed', 'specialPressed', 'jumpPressed', 'superPressed'] as const;
+const INPUT_KEYS = ['left', 'right', 'down', 'shield', 'jump', 'punch', 'special', 'upModifier', 'downModifier', 'superDirection', 'punchPressed', 'specialPressed', 'jumpPressed', 'superPressed', 'superHeld', 'aimUp', 'aimDown'] as const;
 const sameControl=(a:ControlInput,b:ControlInput)=>INPUT_KEYS.every(key=>(a[key]??(key==='superDirection'?0:false))===(b[key]??(key==='superDirection'?0:false)));
 const copyInputs = (inputs: ControlInput[]): ControlInput[] => inputs.map(input => ({...input}));
 const sameInputs = (a: ControlInput[], b: ControlInput[]): boolean => a.length === b.length && a.every((input, seat) => INPUT_KEYS.every(key => input[key] === b[seat][key]));
@@ -35,6 +35,7 @@ export class RollbackSession {
   private visualDirty=Infinity;
   private syncNeeded = false;
   private snapshotFrame = 0;
+  private readonly snapshotVersion: EngineSnapshot['version'];
   private readonly localInputs = new Map<number, ControlInput>();
   private readonly actualInputs = new Map<number, ControlInput[]>();
   private readonly usedInputs = new Map<number, ControlInput[]>();
@@ -44,6 +45,7 @@ export class RollbackSession {
     if (!Number.isInteger(localSeat) || localSeat < 0 || localSeat >= engine.fighters.length || engine.config.ai?.[localSeat]) throw new RangeError('Invalid local seat');
     engine.events.length = 0;
     const state = engine.exportState();
+    this.snapshotVersion = state.version;
     this.snapshots.set(0, state);this.visualHistory.set(0,state);
     this.usedInputs.set(0, this.networkInputs(state.memory.map(memory => memory.previous)));
   }
@@ -93,6 +95,8 @@ export class RollbackSession {
 
   public applySnapshot(frame: number, state: EngineSnapshot): void {
     this.checkFrame(frame, 0);
+    // Validate before stale/matching fast paths so mixed protocol histories never enter the session.
+    if (!state || state.version !== this.snapshotVersion || state.stepMs !== this.engine.stepMs) throw new RangeError('Incompatible engine snapshot');
     this.engine.events.length = 0;
     if (frame < this.snapshotFrame) return;
     const known = this.snapshots.get(frame);

@@ -94,8 +94,8 @@ for(const rate of [STEP_MS,25]) {
  test('landing-frame defense tap buffers a dodge with its original direction '+rate,()=>{
   const e=arena(rate),a=e.fighters[0];Object.assign(a,{grounded:false,platformId:null,state:'air',y:199,vy:3});tick(e,{shield:true,right:true});assert.equal(a.grounded,true);tick(e);assert.equal(a.action,'dodge');assert.ok(a.vx>0);
  });
- test('simultaneous ultimates share one full cut-in and both remain aimable '+rate,()=>{
-  const e=arena(rate);e.fighters.forEach(f=>f.superSpecialCooldownMs=0);const fire={special:true,specialPressed:true,superPressed:true};tick(e,fire,fire);assert.deepEqual(e.effects.filter(f=>f.kind==='superCast').map(f=>f.lifeMs),[500,500]);run(e,150);tick(e,{left:true},{left:true});assert.ok(e.effects.filter(f=>f.kind==='superCast').every(f=>f.facing===-1));assert.equal(e.timeMs,rate);
+ test('simultaneous ultimates share one full cut-in and both lock starting direction '+rate,()=>{
+  const e=arena(rate);e.fighters.forEach(f=>f.superSpecialCooldownMs=0);const fire={special:true,specialPressed:true,superPressed:true};tick(e,fire,fire);assert.deepEqual(e.effects.filter(f=>f.kind==='superCast').map(f=>f.lifeMs),[500,500]);run(e,150);tick(e,{left:true},{left:true});assert.ok(e.effects.filter(f=>f.kind==='superCast').every(f=>f.facing===1));assert.ok(e.fighters.every(f=>f.facing===1));assert.equal(e.timeMs,rate);
  });
  test('single-key ultimate preserves its captured direction through recovery '+rate,()=>{
   const e=arena(rate),a=e.fighters[0];a.superSpecialCooldownMs=0;a.hitstopMs=50;tick(e,{special:true,specialPressed:true,superPressed:true,superDirection:-1});while(a.hitstopMs>0)tick(e,{right:true});tick(e,{right:true});assert.equal(a.action,'superSpecial');assert.equal(a.facing,-1);assert.equal(e.events.filter(v=>v.kind==='superCast').length,1);

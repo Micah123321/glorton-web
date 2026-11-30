@@ -1,8 +1,9 @@
 import type {ArenaEngine} from './engine';
-import type {Fighter,Projectile,Item,Effect,SpecialField,SuperAttack} from './model';
+import {cpuDifficulty} from './difficulty';
+import type {Fighter,Projectile,Item,Effect,SpecialField,SuperAttack,FormEntity} from './model';
 
 type Moving={x:number;y:number;ageMs?:number;rotation?:number};
-type Previous=Moving&{kind?:string;owner?:number|null;heldBy?:number|null;charging?:boolean;exploded?:boolean;resolved?:boolean;actionMs?:number;action?:string;deaths?:number;character?:string;state?:string;spawnMs?:number;voidMs?:number};
+type Previous=Moving&{kind?:string;owner?:number|null;heldBy?:number|null;charging?:boolean;exploded?:boolean;resolved?:boolean;actionMs?:number;action?:string;deaths?:number;character?:string;state?:string;phase?:string;form?:string;formDownPhase?:string;spawnMs?:number;voidMs?:number};
 
 // Engine rotations are degrees, including unwrapped values above 360.
 export function interpolateRotation(from:number,to:number,alpha:number):number {
@@ -41,8 +42,9 @@ export function matchStatusText(e:MatchStatusSource):string {
  if(e.phase!=='playing')return '';
  if(e.suddenDeath)return '突然死亡 · '+Math.ceil(e.remainingMs/1000)+' 秒 · 最后一命';
  if(e.config.mode==='endurance'){
-  if(e.enduranceStageNoticeMs>0)return '阶段 '+e.enduranceStage+' 达成 · 伤害恢复 '+Math.round(e.enduranceStageHeal)+'%';
-  return '耐力 Lv.'+e.enduranceLevel+' · '+e.enduranceKills+' KO · 阶段进度 '+e.enduranceKills%5+'/5';
+  const difficulty=cpuDifficulty(e.enduranceLevel).label;
+  if(e.enduranceStageNoticeMs>0)return '阶段 '+e.enduranceStage+' 达成 · '+difficulty+' · 伤害恢复 '+Math.round(e.enduranceStageHeal)+'%';
+  return '耐力 · '+difficulty+' · '+e.enduranceKills+' KO · 阶段进度 '+e.enduranceKills%5+'/5';
  }
  if(e.config.rule==='time'&&(e.config.timeLimitMs??120000)>0&&e.remainingMs>0&&e.remainingMs<=10000)return '最后 '+Math.ceil(e.remainingMs/1000)+' 秒';
  return '';
@@ -72,19 +74,21 @@ export class ArenaPresentation {
  readonly effects:Effect[]=[];
  readonly specialFields:SpecialField[]=[];
  readonly superAttacks:SuperAttack[]=[];
+ readonly formEntities:FormEntity[]=[];
  timeMs=0;
  capture(engine:ArenaEngine){
   this.beforeTime=engine.timeMs;this.captured=true;
-  for(const group of [engine.fighters,engine.projectiles,engine.items,engine.effects,engine.specialFields,engine.superAttacks])for(const obj of group){
+  for(const group of [engine.fighters,engine.projectiles,engine.items,engine.effects,engine.specialFields,engine.superAttacks,...(engine.formEntities?[engine.formEntities]:[])])for(const obj of group){
    let prior=this.previous.get(obj);if(!prior){prior={x:0,y:0};this.previous.set(obj,prior);}
    prior.x=obj.x;prior.y=obj.y;prior.ageMs='ageMs' in obj?obj.ageMs:undefined;
    prior.rotation='rotation' in obj?obj.rotation:undefined;
    if('kind' in obj)prior.kind=obj.kind;
    if('owner' in obj)prior.owner=obj.owner;
    if('state' in obj)prior.state=obj.state;
+   if('phase' in obj)prior.phase=obj.phase;
    if('heldBy' in obj)prior.heldBy=obj.heldBy;
-   if('range' in obj){prior.charging=obj.charging;prior.exploded=obj.exploded;prior.resolved=obj.resolved;}
-   if('actionMs' in obj){prior.actionMs=obj.actionMs;prior.action=obj.action;prior.deaths=obj.deaths;prior.character=obj.character;prior.spawnMs=obj.spawnMs;prior.voidMs=obj.voidMs;}
+   if('charging' in obj||'exploded' in obj||'resolved' in obj){const attack=obj as SuperAttack;prior.charging=attack.charging;prior.exploded=attack.exploded;prior.resolved=attack.resolved;}
+   if('actionMs' in obj){prior.actionMs=obj.actionMs;prior.action=obj.action;prior.deaths=obj.deaths;prior.character=obj.character;prior.form=obj.form;prior.formDownPhase=obj.formState?.down?.phase;prior.spawnMs=obj.spawnMs;prior.voidMs=obj.voidMs;}
   }
  }
  frame(engine:ArenaEngine,blend:number,deltaMs=0){
@@ -103,9 +107,10 @@ export class ArenaPresentation {
     const samePhase=!p?.kind||(p.kind===a.kind&&p.charging===a.charging&&p.exploded===a.exploded&&p.resolved===a.resolved);
     const continuous=p&&samePhase&&Math.hypot(obj.x-p.x,obj.y-p.y)<120
      &&(obj.ageMs===undefined||p.ageMs===undefined||obj.ageMs>=p.ageMs)
+     &&(!('phase' in obj)||p.phase===obj.phase)
      &&(!('owner' in obj)||p.owner===obj.owner)
      &&(!('heldBy' in obj)||p.heldBy===obj.heldBy&&p.state===(obj as unknown as Item).state)
-     &&(!('deaths' in obj)||p.deaths===fighter.deaths&&p.character===fighter.character&&(p.state==='spawn')===(fighter.state==='spawn')&&(p.state==='eliminated')===(fighter.state==='eliminated')&&fighter.spawnMs<=(p.spawnMs??fighter.spawnMs)&&(fighter.voidMs??0)<=(p.voidMs??0));
+     &&(!('deaths' in obj)||p.deaths===fighter.deaths&&p.character===fighter.character&&p.form===fighter.form&&!(p.formDownPhase==='return'&&fighter.formState?.down?.phase!=='return')&&(p.state==='spawn')===(fighter.state==='spawn')&&(p.state==='eliminated')===(fighter.state==='eliminated')&&fighter.spawnMs<=(p.spawnMs??fighter.spawnMs)&&(fighter.voidMs??0)<=(p.voidMs??0));
     if('deaths' in obj&&p&&!continuous)this.corrections.delete(fighter.id);
     if(continuous){copy.x=p.x+(obj.x-p.x)*alpha;copy.y=p.y+(obj.y-p.y)*alpha;
      if(obj.ageMs!==undefined&&p.ageMs!==undefined)copy.ageMs=p.ageMs+(obj.ageMs-p.ageMs)*alpha;
@@ -120,7 +125,7 @@ export class ArenaPresentation {
     target[i]=copy;
    }
   };
-  fill(engine.fighters,this.fighters);fill(engine.projectiles,this.projectiles);fill(engine.items,this.items);fill(engine.effects,this.effects);fill(engine.specialFields,this.specialFields);fill(engine.superAttacks,this.superAttacks);
+  fill(engine.fighters,this.fighters);fill(engine.projectiles,this.projectiles);fill(engine.items,this.items);fill(engine.effects,this.effects);fill(engine.specialFields,this.specialFields);fill(engine.superAttacks,this.superAttacks);fill(engine.formEntities??[],this.formEntities);
   for(const f of this.fighters){
    const correction=this.corrections.get(f.id);if(!correction)continue;
    if(engine.paused||correction.deaths!==f.deaths||correction.character!==f.character||correction.spawn!==(f.state==='spawn')){this.corrections.delete(f.id);continue;}

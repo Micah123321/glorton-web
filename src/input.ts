@@ -50,6 +50,8 @@ export class InputBuffer {
  private upUsed=[false,false,false,false];
  private downStart:(number|null)[]=[null,null,null,null];
  private downUsed=[false,false,false,false];
+ // Once selected, the ultimate follows K until release so direction keys can aim.
+ private superChord=[false,false,false,false];
  constructor(public bindings:FourBindings=structuredClone(DEFAULT_BINDINGS)){}
  feed(code:string,down:boolean,time:number){
   if(down===this.hardware.has(code))return;
@@ -62,6 +64,7 @@ export class InputBuffer {
    const event=this.events.shift()!;
    if(event.down)this.held.add(event.code);else this.held.delete(event.code);
    this.bindings.forEach((b,i)=>{
+    if(event.code===b.special&&!event.down)this.superChord[i]=false;
     if(event.code===b.down){
      if(event.down){this.downStart[i]=event.time;this.downUsed[i]=false;if(!classic)out[i].down=true;}
      else {if(classic&&this.downStart[i]!==null&&!this.downUsed[i])out[i].down=true;this.downStart[i]=null;this.downUsed[i]=false;}
@@ -73,7 +76,7 @@ export class InputBuffer {
     if(event.down&&(event.code===b.punch||event.code===b.special)){
      const combo=classic?this.upStart[i]!==null&&!this.upUsed[i]&&event.time-this.upStart[i]!<=50:this.held.has(b.up)&&!this.held.has(b.down);
      if(combo){out[i].upModifier=true;this.upUsed[i]=true;if(event.code===b.punch){out[i].jump=true;out[i].jumpPressed=true;}}
-     if(event.code===b.punch){out[i].punch=true;out[i].punchPressed=true;}else {out[i].special=true;out[i].specialPressed=true;out[i].superPressed=false;out[i].downModifier=this.held.has(b.down);out[i].upModifier=combo&&!out[i].downModifier;out[i].superDirection=(Number(this.held.has(b.right))-Number(this.held.has(b.left))) as -1|0|1;if(out[i].downModifier)this.downUsed[i]=true;}
+     if(event.code===b.punch){out[i].punch=true;out[i].punchPressed=true;}else {out[i].special=true;out[i].specialPressed=true;out[i].superPressed=false;out[i].downModifier=this.held.has(b.down);out[i].upModifier=combo&&!out[i].downModifier;out[i].superDirection=(Number(this.held.has(b.right))-Number(this.held.has(b.left))) as -1|0|1;this.superChord[i]=!!out[i].downModifier&&out[i].superDirection!==0;if(out[i].downModifier)this.downUsed[i]=true;}
     }
     if(event.down&&SKILL_ACTIONS.some(a=>event.code===b[a])){
      out[i].special=true;out[i].specialPressed=true;out[i].superPressed=event.code===b.superSpecial;
@@ -85,6 +88,11 @@ export class InputBuffer {
   }
   this.bindings.forEach((b,i)=>{
    Object.assign(out[i],{left:this.held.has(b.left),right:this.held.has(b.right),down:out[i].down||(this.held.has(b.down)&&(!classic||this.downStart[i]!==null&&now-this.downStart[i]!>=DOWN_COMBO_WINDOW_MS)),shield:this.held.has(b.shield)});
+   // Physical holds are independent of attack pulses and the classic chord window.
+   if(this.held.has(b.up))out[i].aimUp=true;
+   if(this.held.has(b.down))out[i].aimDown=true;
+   const superHeld=this.held.has(b.superSpecial)||this.held.has(b.special)&&this.superChord[i];
+   if(superHeld||out[i].superPressed||out[i].special&&out[i].downModifier&&out[i].superDirection!==0)out[i].superHeld=superHeld;
    // PlayerControl calls Jump on every held tick after the combination window.
    if(this.upStart[i]!==null&&(!classic||now-this.upStart[i]!>50)&&!out[i].upModifier)out[i].jump=true;
    // An up-special owns this sample even if jump was pressed earlier or later in it.
@@ -94,7 +102,7 @@ export class InputBuffer {
  }
  cancel(code:string){
   this.events=this.events.filter(event=>event.code!==code);this.held.delete(code);this.hardware.delete(code);
-  this.bindings.forEach((binding,seat)=>{if(binding.up===code){this.upStart[seat]=null;this.upUsed[seat]=false;}if(binding.down===code){this.downStart[seat]=null;this.downUsed[seat]=false;}});
+  this.bindings.forEach((binding,seat)=>{if(binding.up===code){this.upStart[seat]=null;this.upUsed[seat]=false;}if(binding.down===code){this.downStart[seat]=null;this.downUsed[seat]=false;}if(binding.special===code)this.superChord[seat]=false;});
  }
- reset(){this.events=[];this.held.clear();this.hardware.clear();this.upStart.fill(null);this.upUsed.fill(false);this.downStart.fill(null);this.downUsed.fill(false);}
+ reset(){this.events=[];this.held.clear();this.hardware.clear();this.upStart.fill(null);this.upUsed.fill(false);this.downStart.fill(null);this.downUsed.fill(false);this.superChord.fill(false);}
 }

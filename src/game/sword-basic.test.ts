@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ArenaEngine} from './engine';
+import {idleInput,STEP_MS,type Action,type Fighter} from './model';
+import type {FormRuntime} from './skill-runtime';
+function fixture(channel:'down'|'ultimate',stepMs=25){
+ const e=new ArenaEngine({mode:'versus',characters:['aubergine','peach'],forms:['sword_master','classic'],stocks:9,itemFrequency:0,seed:5},stepMs);
+ e.phase='playing';e.platforms=[{id:'floor',x:-1000,y:250,width:3000,height:30,oneWay:false,dx:0,dy:0}];(e as unknown as {updatePlatforms:()=>void}).updatePlatforms=()=>{};
+ e.fighters.forEach((f,i)=>Object.assign(f,{x:300+i*750,y:250,grounded:true,platformId:'floor',state:'idle',action:'none',spawnMs:0,invulnerableMs:0,superSpecialCooldownMs:0}));
+ const runtime=(e as unknown as {formRuntime:FormRuntime}).formRuntime;runtime.input(e.fighters[0],channel,0);e.effects=[];run(e,channel==='down'?400:750);return {e,runtime,f:e.fighters[0]};
+}
+function run(e:ArenaEngine,ms:number){for(let i=0;i<Math.ceil(ms/e.stepMs);i++)e.step();}
+function start(e:ArenaEngine,f:Fighter,action:Action){(e as unknown as {start:(f:Fighter,a:Action)=>void}).start(f,action);}
+for(const channel of ['down','ultimate'] as const)for(const action of ['punch','runPunch','airPunch','uppercut'] as Action[])test(channel+' '+action+' launches exactly one sword without replacing the attack',()=>{
+ const {e,f}=fixture(channel),guard=e.formEntities.find(x=>x.kind==='guardSword')!,count=guard.count!;f.facing=-1;start(e,f,action);assert.equal(f.action,action);assert.equal(guard.count,count-1);const sword=e.formEntities.find(x=>x.kind==='flyingSword')!;assert.ok(sword);assert.equal(sword.vx,-12);assert.equal(sword.range,600);assert.equal(sword.meta.source,channel==='down'?'downSpecial':'ultimate');run(e,100);assert.equal(e.formEntities.filter(x=>x.kind==='flyingSword').length,1);
+});
+test('Q guard remains for six seconds then expires without firing',()=>{const {e}=fixture('down');run(e,4800);assert.ok(e.formEntities.some(x=>x.kind==='guardSword'));assert.equal(e.formEntities.some(x=>x.kind==='flyingSword'),false);run(e,1100);assert.equal(e.formEntities.length,0);assert.equal(e.fighters[0].formState?.down,undefined);});
+for(const rate of [25,STEP_MS])for(const facing of [-1,1] as const)test('basic input sends Q sword to distant target at '+rate+' facing '+facing,()=>{const {e,f}=fixture('down',rate);f.facing=facing;f.x=facing===-1?800:300;const b=e.fighters[1];b.x=f.x+550*facing;const before=b.damage;e.step([{...idleInput(),punch:true,punchPressed:true},idleInput()]);run(e,1200);assert.equal(b.damage-before,14);assert.equal(e.formEntities.find(x=>x.kind==='guardSword')?.count,1);assert.equal(f.formState?.down?.remainingUses,1);});
+test('wall intercepts distant flying sword',()=>{const {e,f}=fixture('down');e.fighters[1].x=f.x+550;e.platforms.push({id:'wall',x:f.x+200,y:100,width:20,height:150,oneWay:false,dx:0,dy:0});start(e,f,'punch');run(e,1200);assert.equal(e.fighters[1].damage,0);assert.equal(e.formEntities.some(x=>x.kind==='flyingSword'),false);});
+test('held punch does not repeat release within the same attack and six singles end the ultimate',()=>{const {e,f}=fixture('ultimate'),guard=e.formEntities.find(x=>x.kind==='guardSword')!;e.step([{...idleInput(),punch:true,punchPressed:true},idleInput()]);for(let i=0;i<3;i++)e.step([{...idleInput(),punch:true},idleInput()]);assert.equal(guard.count,5);for(let i=0;i<5;i++){start(e,f,'punch');}const swords=e.formEntities.filter(x=>x.kind==='flyingSword');assert.equal(swords.length,6);assert.equal(new Set(swords.map(x=>x.group)).size,6);assert.equal(swords.filter(x=>x.final).length,1);assert.equal(f.formState?.ultimate,undefined);assert.equal(f.action,'punch');assert.ok(swords.every(x=>!x.meta.attackerRecharge&&!x.meta.victimRecharge));});
+test('CPU uses normal attacks at long range while preserving defense under incoming shots',()=>{const {e,f,runtime}=fixture('down');f.aiCooldownMs=0;e.fighters[1].x=f.x+500;assert.equal(runtime.ai(f,e.fighters[1],7)?.punchPressed,true);e.projectiles.push({id:9000,owner:1,kind:'bullet',x:f.x+100,y:f.y-20,vx:-8,vy:0,ageMs:0,lifeMs:1000});assert.equal(runtime.ai(f,e.fighters[1],7),null);});

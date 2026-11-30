@@ -10,7 +10,7 @@ test('visible item source frames contain actual pixels rather than transparent c
  });expect(pixels).toEqual({MineVisible:true,GrenadeVisible:true,ItemIndicator:true});
 });
 test('optional invincibility star is selectable, persists and activates its real pickup effect',async({page})=>{
- await page.goto('/');await page.locator('[data-action="options"]').click();await page.locator('#star-items').check();await page.locator('[data-action="close-modal"]').click();await page.reload();await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await expect(page.locator('#star-items')).toBeChecked();await page.locator('#item-frequency').selectOption('5');await page.screenshot({path:'artifacts/full-star-option.png',fullPage:true});await page.locator('[data-action="start"]').click();
+ await page.goto('/');await page.locator('[data-action="options"]').click();await page.locator('#star-items').check();await page.locator('[data-action="close-modal"]').click();await page.reload();await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await expect(page.locator('#star-items')).toBeChecked();await page.locator('#item-frequency').selectOption('5');await page.screenshot({path:'artifacts/full-star-option.png',fullPage:true});await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e.phase==='playing'&&e.timeMs>3200;});
  expect(await page.evaluate(()=>(window as any).__ARENA__.engine.config.starItems)).toBe(true);
  await page.evaluate(()=>{const e=(window as any).__ARENA__.engine,f=e.fighters[0];e.spawnItem('star',f.x,f.y-20);});await expect.poll(()=>page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].starMs)).toBeGreaterThan(8000);
@@ -21,7 +21,7 @@ test('all four original stages and six fighters render their real assets with in
  for(const [index,stage]of ['rooftop','mogadishu','b52','space'].entries()){
   await page.goto('/');await page.locator('[data-action="versus"]').click();
   await page.locator('[data-player="0"][data-character="'+roster[index]+'"]').click();
-  await page.locator('[data-player="1"][data-character="'+roster[index+2]+'"]').click();
+  await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="'+roster[index+2]+'"]').click();
   await page.locator('[data-action="map"]').click();await page.locator('[data-stage="'+stage+'"]').click();await page.locator('#item-frequency').selectOption('5');await page.locator('[data-action="start"]').click();
   await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e.phase==='playing'&&e.timeMs>1100;});
   expect(await page.evaluate(()=>(window as any).__ARENA__.audio().track)).toBe(stage);
@@ -34,7 +34,7 @@ test('all four original stages and six fighters render their real assets with in
 });
 
 test('item pickup, held drawing, throw and explosion work through real keyboard controls',async({page})=>{
- await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="peach"]').click();await page.locator('[data-player="1"][data-character="coffee"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
+ await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="peach"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="coffee"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e.phase==='playing'&&e.timeMs>3200;});
  await page.evaluate(()=>{const e=(window as any).__ARENA__.engine;for(const [i,f]of e.fighters.entries())Object.assign(f,{x:500+i*110,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',action:'none',stunMs:0,hitstopMs:0,invulnerableMs:0,spawnMs:0,facing:1});e.spawnItem('grenade',500,152.65);});
  await page.keyboard.press('KeyJ');await expect.poll(()=>page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].heldItem)).toBe('grenade');

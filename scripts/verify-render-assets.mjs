@@ -24,6 +24,9 @@ for(const key of plan.keys()){
  for(let i=0;i<old.length;i++){for(const field of ['w','h','width','height','ox','oy'])assert.equal(next[i][field],old[i][field],key+':'+i+' '+field);assert.equal(hashes.get(out+':'+newHashes.get(key)[i]),hashes.get(baseline+':'+oldHashes.get(key)[i]),'RGBA '+key+':'+i);frames++;}
 }
 for(const key of Object.keys(after.sprites))assert.ok(plan.has(key),'Unused sprite '+key);
+for(const [character,data] of Object.entries(after.characters))for(const [action,clip] of Object.entries(data.actions)){
+ if(skins.some(skin=>skin!=='red'&&!after.sprites[skin+':'+clip.id]))for(const frame of after.sprites['red:'+clip.id]??[])assert.equal(after.textures[frame.file]?.group,'projectile-'+character,'Shared action page '+character+':'+action);
+}
 const textureMetadata=new Map();
 async function stats(root,atlas,files){let bytes=0,rgbaBytes=0;for(const file of files){const key=root+':'+file;let m=textureMetadata.get(key);if(!m){m=await sharp(path.join(root,file)).metadata();textureMetadata.set(key,m);}bytes+=fs.statSync(path.join(root,file)).size;rgbaBytes+=m.width*m.height*4;}return {files:files.size,bytes,rgbaBytes};}
 function loadFiles(atlas,fighters,allCharacters=false,starItems=false,legacy=false){
@@ -35,7 +38,15 @@ function loadFiles(atlas,fighters,allCharacters=false,starItems=false,legacy=fal
  return files;
 }
 const scenarios=[['duel',[{character:'strawberry',skin:'red'},{character:'peach',skin:'blue'}],false,false],['four',[{character:'trash',skin:'red'},{character:'coffee',skin:'blue'},{character:'default',skin:'green'},{character:'aubergine',skin:'orange'}],false,false],['endurance',[{character:'strawberry',skin:'red'},{character:'peach',skin:'blue'}],true,false],['duel-star',[{character:'strawberry',skin:'red'},{character:'peach',skin:'blue'}],false,true]];
-const rosters={};for(const [name,fighters,all,star] of scenarios)rosters[name]={before:await stats(baseline,before,loadFiles(before,fighters,all,star,true)),after:await stats(out,after,loadFiles(after,fighters,all,star))};
+const nonRed=skins.filter(skin=>skin!=='red'),nonRedTeam=Object.keys(after.characters).map((character,i)=>({character,skin:nonRed[i%nonRed.length]}));
+for(const character of Object.keys(after.characters))for(const skin of nonRed)scenarios.push([character+'-'+skin,[{character,skin}],false,false]);
+scenarios.push(['non-red-team',nonRedTeam,false,false],['mixed-red-team',nonRedTeam.map((f,i)=>i===0?{...f,skin:'red'}:f),false,false]);
+const rosters={};for(const [name,fighters,all,star] of scenarios){
+ const loaded=loadFiles(after,fighters,all,star),selected=new Set();
+ for(const character of all?Object.keys(after.characters):new Set(fighters.map(f=>f.character)))for(const skin of all?new Set(fighters.length?fighters.map(f=>f.skin??'red'):['red']):fighters.filter(f=>f.character===character).map(f=>f.skin??'red'))selected.add('fighter-'+character+'-'+skin);
+ for(const file of loaded){const group=after.textures[file]?.group;assert.ok(group,'Missing texture group '+file);if(group.startsWith('fighter-'))assert.ok(selected.has(group),name+' loaded unselected fighter page '+file);}
+ rosters[name]={before:await stats(baseline,before,loadFiles(before,fighters,all,star,true)),after:await stats(out,after,loaded)};
+}
 for(const [name,data] of Object.entries(rosters)){assert.ok(data.after.bytes<data.before.bytes,name+' download regression');assert.ok(data.after.rgbaBytes<data.before.rgbaBytes,name+' RGBA regression');}
 const files=new Set(Object.values(after.sprites).flatMap(fs=>fs.map(f=>f.file)));for(const file of files){assert.ok(file.endsWith('.webp'));const m=textureMetadata.get(out+':'+file)??await sharp(path.join(out,file)).metadata();assert.equal(m.format,'webp');assert.equal(m.width,after.textures[file].width);assert.equal(m.height,after.textures[file].height);}
 const report={frames,variants:plan.size,retainedVariants:Object.keys(after.sprites).length,removedVariants:Object.keys(before.sprites).length-Object.keys(after.sprites).length,before:await stats(baseline,before,new Set(Object.values(before.sprites).flatMap(fs=>fs.map(f=>f.file)))),after:await stats(out,after,files),rosters};

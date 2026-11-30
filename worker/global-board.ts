@@ -24,7 +24,7 @@ export function frozenScore(run:FrozenRun){
 }
 
 interface RankedRow extends FrozenRun {
- id:string|null;player_id:string|null;name:string;character:ScoreEntry['character'];
+ id:string|null;player_id:string|null;name:string;character:ScoreEntry['character'];form?:ScoreEntry['form'];
  score:number;rank:number;previous_score:number|null;total_players:number;
 }
 
@@ -41,8 +41,9 @@ const GLOBAL_BOARD_SQL = `WITH personal AS (
   LAG(score) OVER (ORDER BY score DESC,kills DESC,duration_ms ASC,completed_at ASC,id ASC) AS previous_score
  FROM personal WHERE personal_order=1
 ), totals AS (SELECT COUNT(*) AS total_players FROM ranked)
-SELECT ranked.*,totals.total_players
+SELECT ranked.*,r.form,totals.total_players
 FROM totals LEFT JOIN ranked ON ranked.rank<=50 OR ranked.player_id=?
+LEFT JOIN endurance_runs r ON r.id=ranked.id
 ORDER BY ranked.rank ASC`;
 
 export async function globalLeaderboard(db:Database,playerId:string|null):Promise<GlobalLeaderboard>{
@@ -52,7 +53,7 @@ export async function globalLeaderboard(db:Database,playerId:string|null):Promis
  for(const row of results){
   if(row.id===null)continue;
   const value:GlobalScoreEntry={
-   id:row.id,name:row.name,character:row.character,kills:row.kills!,durationMs:row.duration_ms!,
+   id:row.id,name:row.name,character:row.character,form:row.form??'classic',kills:row.kills!,durationMs:row.duration_ms!,
    createdAt:row.completed_at!,score:row.score,rank:row.rank,rules:rulesOf(row),
    isMine:playerId!==null&&row.player_id===playerId,
    breakdown:scoreBreakdown(row.kills!,row.duration_ms!,rulesOf(row)),

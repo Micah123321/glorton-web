@@ -1,4 +1,5 @@
 import {ArenaEngine} from '../src/game/engine';
+import {isEnabledForm,type FormId} from '../src/game/forms';
 import {idleInput, STEP_MS, type ControlInput, type MatchConfig} from '../src/game/model';
 import {ONLINE_VERSION, DEFAULT_CPU_LEVEL, validCpuLevel, INPUT_GRACE_MS, MAX_PREDICTION, ROOM_CHARACTERS, cleanName, cleanInput, validRoomRules, type RoomRules, type RoomMember, type RoomState, type RoomTicket, type ServerMessage} from '../src/online-protocol';
 
@@ -12,12 +13,13 @@ interface SavedRoom {room:RoomState;members:Record<string,PrivateMember>;emptySi
 const DISCONNECT_MS=10000, EMPTY_MS=300000, LOADING_MS=30000, MAX_BYTES=8192;
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 class RoomError extends Error {constructor(public status:number,message:string){super(message);}}
+function checkedForm(character:RoomMember['character'],value:unknown):FormId {if(!isEnabledForm(character,value))throw new RoomError(400,'角色形态不存在或尚未启用。');return value;}
 export function randomRoomCode():string {return Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[v&31]).join('');}
 export function realTimeFrame(startAt:number,now:number):number {return Math.max(0,Math.floor((now-startAt)/STEP_MS));}
 export function confirmableFrame(startAt:number,now:number):number {return realTimeFrame(startAt,now-INPUT_GRACE_MS);}
 export function matchConfig(rules:RoomRules,members:RoomMember[],seed:number):MatchConfig {
  const players=[...members].sort((a,b)=>a.seat-b.seat);
- return {mode:'versus',characters:players.map(p=>p.character),ai:players.map(p=>p.cpu===true),aiLevels:players.map(p=>p.cpu?p.aiLevel??DEFAULT_CPU_LEVEL:DEFAULT_CPU_LEVEL),skins:players.map((p,i)=>['red','blue','green','orange'][rules.teams?p.team:i]),stocks:rules.stocks,seed,stage:rules.stage,rule:rules.rule,timeLimitMs:rules.timeLimitMs,itemFrequency:rules.itemFrequency,starItems:rules.starItems,...(rules.teams?{teams:players.map(p=>p.team)}:{})};
+ return {mode:'versus',characters:players.map(p=>p.character),forms:players.map(p=>checkedForm(p.character,p.form===undefined?'classic':p.form)),ai:players.map(p=>p.cpu===true),aiLevels:players.map(p=>p.cpu?p.aiLevel??DEFAULT_CPU_LEVEL:DEFAULT_CPU_LEVEL),skins:players.map((p,i)=>['red','blue','green','orange'][rules.teams?p.team:i]),stocks:rules.stocks,seed,stage:rules.stage,rule:rules.rule,timeLimitMs:rules.timeLimitMs,itemFrequency:rules.itemFrequency,starItems:rules.starItems,...(rules.teams?{teams:players.map(p=>p.team)}:{})};
 }
 export function acceptInputs(pending:Map<number,ControlInput>,frames:unknown,confirmed:number,realtime:number):{frame:number;input:ControlInput}[] {
  if(!Array.isArray(frames)||frames.length<1||frames.length>16)throw new RoomError(400,'Input batch must contain 1-16 frames.');
@@ -80,7 +82,7 @@ export class GameRoom {
     if(!member.connected&&secret&&secret.disconnectedAt===null)secret.disconnectedAt=now;
    }
    if(room.phase==='finished'&&room.match&&this.saved.finalState){
-    try{this.engine=new ArenaEngine(room.match.config);this.engine.importState(this.saved.finalState);this.confirmed=this.saved.finalFrame??0;}catch{this.resetLobby('服务器重新连接，本局已中断，请重新准备。');}
+    try{if(this.saved.finalState.version!==5)throw new RangeError('Incompatible engine snapshot');this.engine=new ArenaEngine(room.match.config);this.engine.importState(this.saved.finalState);this.confirmed=this.saved.finalFrame??0;}catch{this.resetLobby('服务器重新连接，本局已中断，请重新准备。');}
    }else if(room.phase!=='lobby')this.resetLobby('服务器重新连接，本局已中断，请重新准备。');
    this.migrateHost();await this.persist();this.broadcastRoom();
   });
@@ -105,7 +107,7 @@ export class GameRoom {
  }
  private addMember(name:string):RoomTicket {
   const s=this.saved!,id=crypto.randomUUID(),token=crypto.randomUUID()+crypto.randomUUID();const seat=[0,1,2,3].find(n=>n<s.room.rules.capacity&&!s.room.members.some(m=>m.seat===n))!;
-  s.members[id]={token,generation:0,disconnectedAt:Date.now(),window:0,count:0};s.room.members.push({id,name,character:ROOM_CHARACTERS[seat],team:seat%2,ready:false,connected:false,seat});s.room.hostId||=id;s.room.revision++;
+  s.members[id]={token,generation:0,disconnectedAt:Date.now(),window:0,count:0};s.room.members.push({id,name,character:ROOM_CHARACTERS[seat],form:'classic',team:seat%2,ready:false,connected:false,seat});s.room.hostId||=id;s.room.revision++;
   return {code:s.room.code,memberId:id,token,version:ONLINE_VERSION};
  }
  fetch(request:Request):Promise<Response>{return this.exclusive(async()=>{
@@ -192,10 +194,12 @@ export class GameRoom {
     const seat=data.seat as number,current=r.members.find(m=>m.seat===seat);
     if(data.action==='add'?!!current||r.members.length>=r.rules.capacity:!current?.cpu)throw new RoomError(409,'该席位已更新，请重新设置。');
     if(data.character!==undefined&&!ROOM_CHARACTERS.includes(data.character as never)||data.aiLevel!==undefined&&!validCpuLevel(data.aiLevel)||data.team!==undefined&&(!Number.isInteger(data.team)||Number(data.team)<0||Number(data.team)>3))throw new RoomError(400,'CPU 角色、难度或队伍有误。');
+    const character=(data.character??current?.character??ROOM_CHARACTERS[seat]) as RoomMember['character'];
+    const form=checkedForm(character,data.form!==undefined?data.form:character!==current?.character?'classic':current?.form===undefined?'classic':current.form);
     if(data.action==='remove')this.removeMember(current!.id);
     else {
-     const cpu:RoomMember=current??{id:crypto.randomUUID(),name:'CPU '+(seat+1),character:ROOM_CHARACTERS[seat],team:seat%2,ready:true,connected:false,seat,cpu:true,aiLevel:DEFAULT_CPU_LEVEL};
-     if(data.character!==undefined)cpu.character=data.character as RoomMember['character'];if(data.aiLevel!==undefined)cpu.aiLevel=data.aiLevel as number;if(data.team!==undefined)cpu.team=data.team as number;
+     const cpu:RoomMember=current??{id:crypto.randomUUID(),name:'CPU '+(seat+1),character:ROOM_CHARACTERS[seat],form:'classic',team:seat%2,ready:true,connected:false,seat,cpu:true,aiLevel:DEFAULT_CPU_LEVEL};
+     cpu.character=character;cpu.form=form;if(data.aiLevel!==undefined)cpu.aiLevel=data.aiLevel as number;if(data.team!==undefined)cpu.team=data.team as number;
      if(!current)r.members.push(cpu);
     }
     for(const m of r.members)m.ready=m.cpu===true;break;
@@ -203,7 +207,9 @@ export class GameRoom {
    case 'member': {
     if(data.cpu!==undefined||data.aiLevel!==undefined)throw new RoomError(400,'真人席位类型由服务器管理。');
     if(data.character!==undefined&&!ROOM_CHARACTERS.includes(data.character as never)||data.team!==undefined&&(!Number.isInteger(data.team)||Number(data.team)<0||Number(data.team)>3)||data.name!==undefined&&!cleanName(data.name))throw new RoomError(400,'角色或队伍设置有误。');
-    if(data.character!==undefined)member.character=data.character as RoomMember['character'];if(data.team!==undefined)member.team=data.team as number;if(data.name!==undefined)member.name=cleanName(data.name)!;
+    const character=(data.character??member.character) as RoomMember['character'];
+    const form=checkedForm(character,data.form!==undefined?data.form:character!==member.character?'classic':member.form===undefined?'classic':member.form);
+    member.character=character;member.form=form;if(data.team!==undefined)member.team=data.team as number;if(data.name!==undefined)member.name=cleanName(data.name)!;
     if(isHost)for(const m of r.members)m.ready=m.cpu===true;else member.ready=false;break;
    }
    case 'rules':if(!isHost||data.revision!==r.revision)throw new RoomError(409,'房间状态已更新，请重新设置。');if(!validRoomRules(data.rules)||data.rules.capacity<r.members.length||r.members.some(m=>m.seat>=(data.rules as RoomRules).capacity))throw new RoomError(400,'房间规则有误。');r.rules=structuredClone(data.rules);for(const m of r.members)m.ready=m.cpu===true;break;

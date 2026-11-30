@@ -4,7 +4,7 @@ async function start(page:Page,character:string){
  await page.goto('/');await page.locator('[data-action="versus"]').click();
  await expect(page.locator('[data-character="'+character+'"] .fighter-skill')).toBeVisible();
  await page.locator('[data-player="0"][data-character="'+character+'"]').click();
- await page.locator('[data-player="1"][data-character="peach"]').click();
+ await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();
  await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const api=(window as any).__ARENA__;return api.engine?.phase==='playing'&&api.engine.timeMs>3100&&api.assets().pending===0;});
  await arrange(page,character);

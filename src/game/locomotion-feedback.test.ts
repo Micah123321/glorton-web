@@ -9,6 +9,14 @@ function match(character:CharacterId='peach',rate=STEP_MS){
  const e=new ArenaEngine({mode:'versus',characters:['peach',character],stocks:9,seed:11,itemFrequency:0},rate);e.phase='playing';
  e.fighters.forEach((f,i)=>Object.assign(f,{x:500+i*30,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',action:'none',spawnMs:0,invulnerableMs:0}));return e;
 }
+test('coffee runs 25 percent faster than the ball in both forms',()=>{
+ const distance=(character:'coffee'|'default',form:'classic'|'double_espresso')=>{
+  const e=match(character,25),f=e.fighters[1];Object.assign(f,{form,x:400,y:254.05,platformId:'roof'});e.fighters[0].x=900;
+  for(let i=0;i<20;i++)e.step([idleInput(),{...idleInput(),right:true}]);return f.x-400;
+ };
+ const ball=distance('default','classic');assert.ok(ball>0);
+ for(const form of ['classic','double_espresso'] as const)assert.ok(Math.abs(distance('coffee',form)-ball*1.25)<1e-6);
+});
 for(const rate of [25,STEP_MS]){
  for(const character of characters)test(character+' uses twenty percent faster run speed, immediate reversal and stop at '+rate,()=>{
   const e=match(character,rate),f=e.fighters[1];Object.assign(f,{x:400,y:254.05,platformId:'roof'});e.fighters[0].x=900;

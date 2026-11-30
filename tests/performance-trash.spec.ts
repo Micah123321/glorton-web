@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import fs from 'node:fs';
 test('cold and warm combat frames retain responsive keyboard movement and visible trash',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="trash"]').click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e.phase==='playing'&&e.timeMs>700;});
+ await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="trash"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e.phase==='playing'&&e.timeMs>700;});
  const measure=async(label:string)=>{
   await page.evaluate(()=>{
    const e=(window as any).__ARENA__.engine;e.fighters.forEach((f:any,i:number)=>Object.assign(f,{x:450+i*280,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',action:'none',actionMs:0,actionFrame:0,spawnMs:0,invulnerableMs:0,hitstopMs:0,stunMs:0}));

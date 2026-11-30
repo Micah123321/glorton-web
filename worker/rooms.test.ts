@@ -34,6 +34,54 @@ function fixture(){
  const stop=()=>{(room as any).stopTimer();};
  return {storage,sockets,ctx,room,request,create,join,message,connect,state,stop};
 }
+test('forms: member changes reset the existing readiness scope and preserve forms for team edits',async()=>{
+ const f=fixture(),host=await(await f.create()).json() as RoomTicket,guest=await(await f.join()).json() as RoomTicket,a=await f.connect(host),b=await f.connect(guest);
+ assert.deepEqual(f.state().members.map(m=>m.form),['classic','classic']);
+ await f.message(a,{type:'ready',ready:true});await f.message(b,{type:'ready',ready:true});
+ await f.message(a,{type:'member',form:'thorn_queen'});assert.ok(f.state().members.every(m=>!m.ready));
+ await f.message(a,{type:'ready',ready:true});await f.message(b,{type:'ready',ready:true});
+ await f.message(b,{type:'member',form:'demolition'});assert.equal(f.state().members[0].ready,true);assert.equal(f.state().members[1].ready,false);
+ await f.message(b,{type:'member',team:2});assert.equal(f.state().members[1].form,'demolition');
+ await f.message(b,{type:'member',character:'coffee'});assert.equal(f.state().members[1].form,'classic');
+ await f.message(b,{type:'member',form:'double_espresso'});await f.message(b,{type:'member',character:'coffee'});assert.equal(f.state().members[1].form,'double_espresso');
+});
+test('forms: unknown, mismatched and malformed human forms reject the whole update',async()=>{
+ const f=fixture(),host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await f.message(a,{type:'ready',ready:true});const before=structuredClone(f.state());
+ for(const form of ['unknown','thorn_queen','cold_brew',null,5]){
+  await f.message(a,{type:'member',character:'peach',form,team:3,name:'Changed'});assert.deepEqual(f.state(),before);assert.equal(a.messages.at(-1)?.type,'error');
+ }
+});
+test('forms: CPU defaults, validation, character reset and readiness are authoritative',async()=>{
+ const f=fixture(),host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await cpu(f,a,'add',3);const bot=f.state().members.find(m=>m.cpu)!;assert.equal(bot.form,'classic');
+ await cpu(f,a,'update',3,{form:'double_espresso'});assert.equal(bot.form,'double_espresso');await f.message(a,{type:'ready',ready:true});const before=structuredClone(f.state());
+ for(const form of ['unknown','thorn_queen','cold_brew',null,5]){await cpu(f,a,'update',3,{character:'peach',form,aiLevel:1,team:2});assert.deepEqual(f.state(),before);}
+ await cpu(f,a,'update',3,{character:'peach'});assert.equal(bot.form,'classic');assert.equal(f.state().members[0].ready,false);assert.equal(bot.ready,true);
+ await cpu(f,a,'update',3,{form:'demolition'});await cpu(f,a,'update',3,{team:2});assert.equal(bot.form,'demolition');
+});
+test('forms: sparse human and CPU match config follows seats and rejects invalid persisted forms',()=>{
+ const members=[{id:'cpu',name:'CPU',character:'coffee' as const,form:'double_espresso' as const,team:1,seat:3,ready:true,connected:false,cpu:true},{id:'human',name:'Human',character:'peach' as const,form:'demolition' as const,team:0,seat:1,ready:true,connected:true}];
+ const config=matchConfig(defaultRoomRules(),members,3);assert.deepEqual(config.forms,['demolition','double_espresso']);assert.deepEqual(config.ai,[false,true]);
+ assert.deepEqual(matchConfig(defaultRoomRules(),members.map(m=>({...m,form:undefined})),3).forms,['classic','classic']);
+ assert.throws(()=>matchConfig(defaultRoomRules(),[{...members[0],form:'demolition'}],3),/形态/);
+});
+test('forms: selections survive persistence, reconnect and lobby hibernation',async()=>{
+ const f=fixture(),host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await f.message(a,{type:'member',form:'thorn_queen'});await cpu(f,a,'add',3,{character:'coffee',form:'double_espresso'});
+ await f.room.webSocketClose(a);const replacement=await f.connect(host);const check=(room:RoomState)=>assert.deepEqual(room.members.map(m=>m.form),['thorn_queen','double_espresso']);
+ check(f.state());check((await f.storage.get<any>('room')).room);assert.ok(replacement.messages.some(m=>m.type==='room'&&m.room.members[0].form==='thorn_queen'));
+ const restarted=new GameRoom(f.ctx);await restarted.webSocketMessage(replacement,JSON.stringify({type:'ping',sent:1}));check((await f.storage.get<any>('room')).room);
+});
+test('forms: loading and playing lock selections and reconnect carries frozen match forms',async()=>{
+ const f=fixture();try{
+  const host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await f.message(a,{type:'member',form:'thorn_queen'});await cpu(f,a,'add',3,{character:'coffee',form:'double_espresso'});await f.message(a,{type:'ready',ready:true});await f.message(a,{type:'start'});
+  const match=f.state().match!,before=structuredClone(f.state());await f.message(a,{type:'member',form:'classic'});await cpu(f,a,'update',3,{form:'classic'});assert.deepEqual(f.state(),before);
+  await f.message(a,{type:'loaded',matchId:match.id});f.stop();assert.equal(f.state().phase,'playing');await f.message(a,{type:'member',form:'classic'});await cpu(f,a,'update',3,{form:'classic'});
+  assert.deepEqual(match.config.forms,['thorn_queen','double_espresso']);assert.deepEqual(f.state().members.map(m=>m.form),match.config.forms);
+  await f.room.webSocketClose(a);const replacement=await f.connect(host),start=replacement.messages.find(m=>m.type==='start'),snapshot=replacement.messages.find(m=>m.type==='snapshot');
+  assert.ok(start?.type==='start');assert.deepEqual(start.match.config.forms,match.config.forms);assert.deepEqual(start.match.players.map(m=>m.form),match.config.forms);
+  assert.ok(snapshot?.type==='snapshot');assert.deepEqual((snapshot.state as ReturnType<ArenaEngine['exportState']>).config.forms,match.config.forms);
+ }finally{f.stop();}
+});
+
 async function playing(f:ReturnType<typeof fixture>){
  const host=await (await f.create()).json() as RoomTicket,guest=await (await f.join()).json() as RoomTicket;
  const a=await f.connect(host),b=await f.connect(guest);
@@ -187,7 +235,7 @@ test('CPU has no hello credential, old clients fail version checks, and forged i
  const f=fixture();try{
   const host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await cpu(f,a,'add',1);const bot=f.state().members.find(m=>m.cpu)!;
   const forged=new Socket();f.sockets.push(forged);await f.message(forged,{type:'hello',version:ONLINE_VERSION,token:bot.id});assert.equal(forged.closed,true);
-  const outdated=new Socket();f.sockets.push(outdated);await f.message(outdated,{type:'hello',version:'glorton-online-6',token:host.token});assert.equal(outdated.closed,true);assert.equal(f.state().members.find(m=>m.id===host.memberId)?.connected,true);
+  const outdated=new Socket();f.sockets.push(outdated);await f.message(outdated,{type:'hello',version:'glorton-online-8',token:host.token});assert.equal(outdated.closed,true);assert.equal(f.state().members.find(m=>m.id===host.memberId)?.connected,true);
   await f.message(a,{type:'ready',ready:true});await f.message(a,{type:'start'});const match=f.state().match!;await f.message(a,{type:'loaded',matchId:match.id});f.stop();
   await f.message(a,{type:'input',matchId:match.id,seat:1,memberId:bot.id,frames:[{frame:1,input:{right:true}}]});await(f.room as any).advance(match.startAt+100+STEP_MS+.001);
   const frame=a.messages.find(m=>m.type==='frame');assert.ok(frame&&frame.type==='frame'&&frame.inputs[0].right&&!frame.inputs[1].right);assert.equal((f.room as any).pending.has(bot.id),false);
@@ -337,5 +385,41 @@ test('same-frame forfeit and natural knockout have exactly equal elimination tim
   engine.config.rule='stock';internal.saved.room.rules.rule='stock';engine.fighters.forEach(fighter=>{fighter.stocks=1;fighter.spawnMs=0;fighter.invulnerableMs=0;});
   await f.room.webSocketClose(sockets[1]);internal.saved.members[tickets[1].memberId].disconnectedAt=start-10000;Object.assign(engine.fighters[2],{x:engine.bounds.right+100,y:100});
   await internal.advance(start+100+STEP_MS+.001);assert.equal(engine.fighters[1].eliminatedAtMs,engine.fighters[2].eliminatedAtMs);assert.ok(engine.fighters[1].eliminatedAtMs!==undefined);
+ }finally{f.stop();}
+});
+
+test('protocol 15 rejects version 14 at create, join and hello without changing membership',async()=>{
+ const f=fixture(),old='glorton-online-14';assert.equal(ONLINE_VERSION,'glorton-online-15');
+ assert.equal((await f.room.fetch(f.request('create',{name:'Host',version:old,rules:defaultRoomRules()}))).status,400);assert.equal(f.storage.values.size,0);
+ const host=await(await f.create()).json() as RoomTicket;assert.equal(host.version,ONLINE_VERSION);const a=await f.connect(host),before=await f.storage.get('room');
+ assert.equal((await f.room.fetch(f.request('join',{name:'Guest',version:old}))).status,400);assert.deepEqual(await f.storage.get('room'),before);
+ const outdated=new Socket();f.sockets.push(outdated);await f.message(outdated,{type:'hello',version:old,token:host.token});assert.equal(outdated.closed,true);assert.ok(outdated.messages.some(m=>m.type==='error'&&m.fatal));assert.equal(f.state().members[0].connected,true);assert.equal(a.closed,false);
+ let calls=0;const namespace:RoomNamespace={idFromName:name=>name,get:()=>({async fetch(){calls++;return new Response('{}');}})};
+ for(const path of ['/api/rooms','/api/rooms/ABCDEFG2/join'])assert.equal((await handleRooms(new Request('https://game.test'+path,{method:'POST',headers:{Origin:'https://game.test','Content-Type':'application/json'},body:JSON.stringify({name:'Old',version:old,rules:defaultRoomRules()})}),{ROOMS:namespace})).status,400);
+ assert.equal(calls,0);const guest=await(await f.join()).json() as RoomTicket;assert.equal(guest.version,ONLINE_VERSION);assert.equal((await f.connect(guest)).closed,false);
+});
+test('all batch B human and CPU selections persist with readiness and ownership intact',async()=>{
+ const pairs=[['strawberry','aurora'],['peach','rocket_rider'],['trash','recycler'],['coffee','cold_brew'],['default','storm_core'],['aubergine','shadow_ronin']] as const;
+ for(const [character,form] of pairs){
+  const f=fixture(),host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await f.message(a,{type:'ready',ready:true});await f.message(a,{type:'member',character,form});
+  assert.equal(f.state().members[0].form,form);assert.equal(f.state().members[0].ready,false);await cpu(f,a,'add',3,{character,form});assert.equal(f.state().members[1].form,form);assert.equal(f.state().members[1].ready,true);
+  assert.deepEqual(matchConfig(f.state().rules,f.state().members,1).forms,[form,form]);
+  const restarted=new GameRoom(f.ctx);await restarted.webSocketMessage(a,JSON.stringify({type:'ping',sent:1}));const saved=await f.storage.get<any>('room');assert.deepEqual(saved.room.members.map((m:any)=>m.form),[form,form]);assert.equal(a.messages.some(m=>m.type==='error'),false);
+ }
+});
+for(const version of [4,5])test('finished snapshot v'+version+' hibernation '+(version===4?'resets to a recoverable lobby':'preserves terminal state'),async()=>{
+ const f=fixture();try{
+  const host=await(await f.create()).json() as RoomTicket,a=await f.connect(host);await f.message(a,{type:'member',form:'aurora'});await cpu(f,a,'add',3,{character:'coffee',form:'cold_brew'});await f.message(a,{type:'ready',ready:true});await f.message(a,{type:'start'});const match=f.state().match!;
+  await f.message(a,{type:'loaded',matchId:match.id});f.stop();const internal=f.room as any;internal.engine.phase='finished';internal.engine.winners=[0];internal.engine.winner=0;internal.saved.room.phase='finished';internal.confirmed=12;await internal.persist();
+  const saved=await f.storage.get<any>('room');assert.equal(saved.finalState.version,5);saved.finalState.version=version;const stored=JSON.parse(JSON.stringify(saved));await f.storage.put('room',stored);a.messages=[];
+  const restarted=new GameRoom(f.ctx);await restarted.webSocketMessage(a,JSON.stringify({type:'sync',matchId:match.id}));const recovered=await f.storage.get<any>('room');
+  assert.deepEqual(recovered.room.members.map((m:any)=>m.form),['aurora','cold_brew']);assert.equal(recovered.members[host.memberId].token,host.token);
+  if(version===4){
+   assert.equal(recovered.room.phase,'lobby');assert.equal(recovered.room.match,null);assert.match(recovered.room.message,/中断/);assert.equal(recovered.finalState,undefined);assert.equal(recovered.finalFrame,undefined);assert.deepEqual(recovered.room.members.map((m:any)=>m.ready),[false,true]);assert.equal((restarted as any).engine,null);assert.equal(a.messages.some(m=>m.type==='snapshot'||m.type==='start'),false);
+   await restarted.webSocketMessage(a,JSON.stringify({type:'ready',ready:true}));await restarted.webSocketMessage(a,JSON.stringify({type:'start'}));const next=(restarted as any).saved.room.match;assert.ok(next);assert.notEqual(next.id,match.id);assert.deepEqual(next.config.forms,['aurora','cold_brew']);
+   const again=new GameRoom(f.ctx);await again.webSocketMessage(a,JSON.stringify({type:'ping',sent:2}));assert.equal((await f.storage.get<any>('room')).room.phase,'lobby');
+  }else{
+   assert.equal(recovered.room.phase,'finished');assert.deepEqual(recovered.finalState,stored.finalState);assert.equal(recovered.finalFrame,12);const snapshot=a.messages.find(m=>m.type==='snapshot');assert.ok(snapshot&&snapshot.type==='snapshot');assert.equal(snapshot.frame,12);assert.equal(snapshot.finished,true);assert.deepEqual(snapshot.state,stored.finalState);
+  }
  }finally{f.stop();}
 });

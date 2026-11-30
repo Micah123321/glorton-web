@@ -11,17 +11,24 @@ const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
 
 // Use the same body, capped fall speed and axis-separated solid collision as the engine.
 function traceLeg(source:Platform,x:number,kind:PlatformLeg['kind'],direction:-1|0|1,speed:number,platforms:readonly Platform[],stage:StageDefinition,landingTarget?:Platform):PlatformLeg|null {
- const startX=x;let y=source.y,vy=kind==='jump'||kind==='doubleJump'?-9:kind==='drop'?5:0,airborne=kind!=='walk',secondJumpUsed=false;
+ const startX=x;let y=source.y,vy=kind==='jump'||kind==='doubleJump'?-9:kind==='drop'?5:0,vx=direction*speed,airborne=kind!=='walk',secondJumpUsed=false;
  if(kind==='drop')y+=2;
  for(let time=0;time<2500;time+=25){
   const oldX=x,oldY=y;
   if(kind==='doubleJump'&&!secondJumpUsed&&time>0&&vy>=-3){vy=-9;secondJumpUsed=true;}
-  const steering=landingTarget?(x<landingTarget.x+MARGIN?1:x>landingTarget.x+landingTarget.width-MARGIN?-1:0):direction;
-  x+=steering*speed;y+=vy;
+  let steering:number=direction;
+  if(landingTarget&&time>0){
+   const margin=Math.min(HALF+8,landingTarget.width/2),left=landingTarget.x+margin,right=landingTarget.x+landingTarget.width-margin;
+   const projected=x+vx*.7/.3;
+   steering=projected>right?-1:projected<left?1:0;
+   if(steering===-1&&vx>0&&x<right||steering===1&&vx<0&&x>left)steering=0;
+  }
+  vx=steering?steering*speed:landingTarget&&Math.abs(vx*.7)>=.5?vx*.7:0;
+  x+=vx;y+=vy;
   for(const p of platforms){
    if(p.oneWay||oldY<=p.y+.01||oldY-HEIGHT>=p.y+p.height)continue;
-   if(x>oldX&&oldX+HALF<=p.x+.01&&x+HALF>p.x)x=Math.min(x,p.x-HALF);
-   else if(x<oldX&&oldX-HALF>=p.x+p.width-.01&&x-HALF<p.x+p.width)x=Math.max(x,p.x+p.width+HALF);
+   if(x>oldX&&oldX+HALF<=p.x+.01&&x+HALF>p.x){x=Math.min(x,p.x-HALF);vx=0;}
+   else if(x<oldX&&oldX-HALF>=p.x+p.width-.01&&x-HALF<p.x+p.width){x=Math.max(x,p.x+p.width+HALF);vx=0;}
   }
   let floor:Platform|undefined;
   for(const p of platforms){
@@ -33,7 +40,10 @@ function traceLeg(source:Platform,x:number,kind:PlatformLeg['kind'],direction:-1
    y=floor.y;
    if(floor.id!==source.id){
     if(floor.width<2*MARGIN)return null;
-    const landingX=clamp(x,floor.x+MARGIN,floor.x+floor.width-MARGIN);
+    if(x<stage.bounds.left+HALF||x>stage.bounds.right-HALF||y>stage.bounds.bottom-HEIGHT)return null;
+    const left=Math.max(floor.x+MARGIN,stage.bounds.left+HALF),right=Math.min(floor.x+floor.width-MARGIN,stage.bounds.right-HALF);
+    if(left>right)return null;
+    const landingX=clamp(x,left,right);
     if(stage.hazards.some(h=>x+HALF>h.x&&x-HALF<h.x+h.width&&y>h.y&&y-HEIGHT<h.y+h.height))return null;
     return {from:source.id,to:floor.id,kind,takeoffX:startX,landingX,direction,durationMs:time+25};
    }
@@ -49,12 +59,32 @@ function traceLeg(source:Platform,x:number,kind:PlatformLeg['kind'],direction:-1
 function outgoing(source:Platform,fromX:number,targetX:number,speed:number,platforms:readonly Platform[],stage:StageDefinition):PlatformLeg[]{
  const legs:PlatformLeg[]=[];
  if(source.width<2*MARGIN)return legs;
- const left=source.x+MARGIN,right=source.x+source.width-MARGIN;
+ let left=source.x+MARGIN,right=source.x+source.width-MARGIN;
+ // Clip the walkable interval instead of rejecting a retreat from wall contact.
+ for(const p of platforms){
+  if(p.oneWay||p.id===source.id||p.y>=source.y-.15||p.y+p.height<=source.y-HEIGHT)continue;
+  if(fromX<=p.x+.01)right=Math.min(right,p.x-MARGIN);
+  else if(fromX>=p.x+p.width-.01)left=Math.max(left,p.x+p.width+MARGIN);
+  else return legs;
+ }
+ if(left>right)return legs;
  for(const direction of [-1,1] as const)for(const kind of ['walk','jump'] as const){
   const leg=traceLeg(source,direction===1?right:left,kind,direction,speed,platforms,stage);if(leg)legs.push(leg);
  }
- const maxClimb=175*.5/(stage.gravity??.5);
- for(const destination of platforms)if(destination.y<source.y-80&&destination.y>=source.y-maxClimb){
+ // A free-flight envelope bounds both height and range before collision traces.
+ const arc=[0];let vy=-9,secondJumpUsed=false;
+ for(let step=0;step<100;step++){
+  if(step>0&&!secondJumpUsed&&vy>=-3){vy=-9;secondJumpUsed=true;}
+  arc.push(arc[step]+vy);vy=Math.min(6,vy+(stage.gravity??.5));
+ }
+ for(const destination of platforms){
+  if(destination.id===source.id||destination.width<2*MARGIN||legs.some(leg=>leg.to===destination.id))continue;
+  const openGap=Math.max(destination.x-source.x-source.width,source.x-destination.x-destination.width);
+  if(destination.y>=source.y-80&&openGap<=0)continue;
+  const height=destination.y-source.y;let landingStep=0;
+  for(let step=1;step<arc.length;step++)if(arc[step]>=arc[step-1]&&arc[step-1]<=height+.15&&arc[step]>=height)landingStep=step;
+  const gap=Math.max(destination.x+MARGIN-right,left-(destination.x+destination.width-MARGIN),0);
+  if(!landingStep||gap>speed*landingStep)continue;
   const positions=new Set([clamp(fromX,left,right),clamp(targetX,left,right),left,right]);
   for(const x of positions){
    const direction=destination.x+destination.width/2<x?-1:1;
@@ -67,8 +97,7 @@ function outgoing(source:Platform,fromX:number,targetX:number,speed:number,platf
   for(const p of platforms)if(p.y>source.y+10){const lo=Math.max(left,p.x+MARGIN),hi=Math.min(right,p.x+p.width-MARGIN);if(lo<=hi)positions.add(clamp(targetX,lo,hi));}
   for(const x of positions){const leg=traceLeg(source,x,'drop',0,speed,platforms,stage);if(leg)legs.push(leg);}
  }
- // The launch point is useful only when the fighter can walk there from its arrival.
- return legs.filter(leg=>!platforms.some(p=>!p.oneWay&&p.id!==source.id&&p.y<source.y-.15&&p.y+p.height>source.y-HEIGHT&&Math.max(fromX,leg.takeoffX)+HALF>p.x&&Math.min(fromX,leg.takeoffX)-HALF<p.x+p.width));
+ return legs.filter(leg=>!stage.hazards.some(h=>Math.max(fromX,leg.takeoffX)+HALF>h.x&&Math.min(fromX,leg.takeoffX)-HALF<h.x+h.width&&source.y>h.y&&source.y-HEIGHT<h.y+h.height));
 }
 
 export function planPlatformRoute(fighter:Readonly<Fighter>,target:Readonly<Fighter>,platforms:readonly Platform[],stage:StageDefinition):PlatformLeg|null {

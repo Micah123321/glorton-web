@@ -96,3 +96,23 @@ for(const stage of ['rooftop','mogadishu','b52','space'] as const)test('cached p
   const p=platformsAt(engine.timeMs,stage).find(p=>p.id===a.fighters[1].platformId)!;assert.ok(Math.abs(view.fighters[1].x-p.x-20)<1e-7);assert.ok(Math.abs(view.fighters[1].y-p.y)<1e-7);
  }
 });
+
+test('v4 remote history is ignored and current history resumes without changing physics or snapshots',()=>{
+ const {engine,source,history,remote,view}=fixture();source.visualFrame=11;const current=new Map([...history].map(([frame,state])=>[frame,structuredClone(state)]));
+ for(const state of history.values())Object.assign(state,{version:4});const before=JSON.stringify([...history]),hash=engine.stateHash();
+ view.frame(engine,1);const predicted=view.fighters[1].x,local=view.fighters[0];remote.apply(view,STEP_MS);assert.equal(view.fighters[1].x,predicted);assert.equal(view.fighters[0],local);assert.equal(remote.diagnostics.frame,null);assert.equal(JSON.stringify([...history]),before);
+ for(const [frame,state] of current)history.set(frame,state);view.frame(engine,1);remote.apply(view,0);assert.equal(view.fighters[1].x,current.get(10)!.fighters[1].x);assert.equal(remote.diagnostics.frame,10);assert.equal(engine.stateHash(),hash);
+});
+test('v4 interpolation neighbours and revised prior history never affect current remote poses',()=>{
+ const {engine,source,history,remote,view}=fixture();source.visualFrame=11;Object.assign(history.get(10)!.fighters[1],{x:400});Object.assign(history.get(11)!.fighters[1],{x:410});const current=structuredClone(history.get(11)!);Object.assign(history.get(11)!,{version:4});history.get(11)!.fighters[1].x=490;
+ view.frame(engine,1);remote.apply(view,0);view.frame(engine,1);remote.apply(view,STEP_MS/2);assert.equal(view.fighters[1].x,400);
+ history.set(11,current);Object.assign(history.get(10)!,{version:4});history.get(10)!.fighters[1].x=490;view.frame(engine,1);remote.apply(view,0);assert.equal(view.fighters[1].x,410);assert.equal(remote.diagnostics.frame,11);
+});
+test('batch B form entities share confirmed playback, preserve local copies and snap lifecycle changes',()=>{
+ const {engine,source,history,remote,view}=fixture();source.visualFrame=11;const a=history.get(10)!,b=history.get(11)!;
+ const entity:EngineSnapshot['formEntities'][number]={id:900,kind:'beacon',owner:1,form:'storm_core',castId:77,meta:{source:'downSpecial',castId:77,shieldProfile:'normal',knockbackScale:1,attackerRecharge:true,victimRecharge:true},x:200,y:100,vx:0,vy:0,facing:1,ageMs:50,lifeMs:1000,radius:20,range:100,hp:10,phase:'ready',phaseMs:50,platformId:null,offsetX:0,offsetY:0,hitKeys:['1:0'],stage:0};
+ a.formEntities=[entity,{...entity,id:901}];b.formEntities=[{...entity,x:210,ageMs:50+STEP_MS},{...entity,id:901,x:280,phase:'spent',ageMs:0}];engine.formEntities=[{...entity,x:700},{...entity,id:902,owner:0,x:800}];
+ const before=JSON.stringify([a,b]),hash=engine.stateHash();view.frame(engine,1);const local=view.formEntities[1];remote.apply(view,0);const copy=view.formEntities.find(e=>e.id===900)!;view.frame(engine,1);remote.apply(view,STEP_MS/2);
+ assert.equal(view.formEntities.find(e=>e.id===900),copy);assert.equal(copy.x,205);assert.equal(copy.ageMs,50+STEP_MS/2);assert.equal(view.formEntities.find(e=>e.id===902),local);assert.equal(local.x,800);assert.equal(view.formEntities.find(e=>e.id===901)!.phase,'ready');assert.equal(view.formEntities.find(e=>e.id===901)!.x,200);
+ view.frame(engine,1);remote.apply(view,STEP_MS*.6);assert.equal(view.formEntities.find(e=>e.id===901)!.phase,'spent');assert.equal(view.formEntities.find(e=>e.id===901)!.x,280);assert.equal(JSON.stringify([a,b]),before);assert.equal(engine.stateHash(),hash);
+});

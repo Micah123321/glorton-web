@@ -3,7 +3,7 @@ import fs from 'node:fs';
 const roster=['strawberry','peach','trash','coffee','default','aubergine'];
 for(const character of roster)test(character+' CPU chooses and releases its new skill without player input',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
- await page.goto('/');await page.locator('[data-action="solo"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-player="1"][data-character="'+character+'"]').click();
+ await page.goto('/');await page.locator('[data-action="solo"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="'+character+'"]').click();
  await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const a=(window as any).__ARENA__;return a?.engine?.phase==='playing'&&a.engine.timeMs>3100&&a.assets().pending===0;});
  await page.evaluate(character=>{const api=(window as any).__ARENA__,e=api.engine;api.input.reset();e.effects=[];e.projectiles=[];e.specialFields=[];e.explosions=[];e.events=[];

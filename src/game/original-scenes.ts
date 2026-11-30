@@ -11,12 +11,13 @@ interface View {x:number;y:number;width:number;height:number;}
 type Surface=HTMLCanvasElement|OffscreenCanvas;
 type ImageSource=HTMLImageElement|Surface;
 interface Bake extends View {image:Surface;count:number;scale:number;}
-interface ViewBake extends View {image:Surface|null;count:number;scale:number;}
+interface ViewBake extends View {image:Surface|null;count:number;scale:number;stableSince:number;}
 const staticCounts=new Map<StageId,number>(),viewBakes=new Map<StageId,ViewBake>();
+let idleTimer:ReturnType<typeof setTimeout>|undefined;
 let data:SceneData|null=null,loading:Promise<void>|null=null,generation=0,activeStage:StageId|undefined;
 let controller:AbortController|null=null;
 let backgroundScale=1,backgroundRequest=0,backgroundLoad:Promise<void>|null=null;
-const imageLimits=new Map<string,number>(),scrollTextures=new Set<string>();
+const imageLimits=new Map<string,number>(),sourceDimensions=new Map<string,number>(),scrollTextures=new Set<string>();
 let patterns=new WeakMap<CanvasRenderingContext2D,Map<ImageSource,CanvasPattern>>();
 const images=new Map<string,ImageSource>(),imageLoads=new Map<string,Promise<void>>(),pending=new Set<()=>void>();
 const compiled=new Map<StageId,readonly (readonly Layer[])[]>(),stageLoads=new Map<StageId,Promise<void>>(),bakes=new Map<StageId,Bake>();
@@ -27,16 +28,24 @@ function surface(w:number,h:number):Surface{
 }
 function dispose(image:ImageSource){if('src' in image){image.onload=null;image.onerror=null;image.src='';}else{image.width=0;image.height=0;}}
 /** Invalidates in-flight decodes as well as all decoded and baked surfaces. */
-export function releaseOriginalScenes(){
+export function releaseOriginalScenes(keepMetadata=false){
+ clearTimeout(idleTimer);idleTimer=undefined;
  generation++;controller?.abort();controller=null;for(const cancel of [...pending])cancel();pending.clear();
  for(const image of images.values())dispose(image);for(const bake of bakes.values())dispose(bake.image);for(const bake of viewBakes.values())if(bake.image)dispose(bake.image);viewBakes.clear();staticCounts.clear();
- images.clear();patterns=new WeakMap();imageLimits.clear();scrollTextures.clear();backgroundRequest++;backgroundLoad=null;imageLoads.clear();compiled.clear();stageLoads.clear();bakes.clear();data=null;loading=null;activeStage=undefined;
+ images.clear();patterns=new WeakMap();imageLimits.clear();sourceDimensions.clear();scrollTextures.clear();backgroundRequest++;backgroundLoad=null;imageLoads.clear();compiled.clear();stageLoads.clear();bakes.clear();if(!keepMetadata)data=null;loading=null;activeStage=undefined;
+}
+/** A single decoded scene may survive a short menu visit within a 32 MiB limit. */
+export function suspendOriginalScenes(){
+ if(pending.size||loading||backgroundLoad||originalSceneCacheStats().decodedBytes>32*1024*1024)releaseOriginalScenes(true);
+ clearTimeout(idleTimer);idleTimer=setTimeout(()=>releaseOriginalScenes(),60000);
 }
 export function originalSceneCacheStats(){
  let imagePixels=0,bakedPixels=0;for(const image of images.values())imagePixels+=image.width*image.height;for(const bake of bakes.values())bakedPixels+=bake.image.width*bake.image.height;let viewportBakes=0;for(const bake of viewBakes.values())if(bake.image){bakedPixels+=bake.image.width*bake.image.height;viewportBakes++;}
  return {images:images.size,imageLoads:imageLoads.size,stages:compiled.size,stageLoads:stageLoads.size,bakes:bakes.size+viewportBakes,imagePixels,bakedPixels,decodedBytes:(imagePixels+bakedPixels)*4};
 }
+const imageLimit=(f:SceneFrame,limit:number)=>Math.min(limit,sourceDimensions.get(f.file)??Math.max(f.pixelWidth??Infinity,f.pixelHeight??Infinity));
 function loadImage(f:SceneFrame,epoch:number,maxDimension=Infinity,current:()=>boolean=()=>true,request=0):Promise<void>{
+ maxDimension=imageLimit(f,maxDimension);
  if(images.has(f.file)&&imageLimits.get(f.file)===maxDimension)return Promise.resolve();const key=f.file+':'+maxDimension+':'+request;const running=imageLoads.get(key);if(running)return running;
  const task=new Promise<void>((resolve,reject)=>{
   const image=new Image();let settled=false;
@@ -45,6 +54,8 @@ function loadImage(f:SceneFrame,epoch:number,maxDimension=Infinity,current:()=>b
   image.onload=async()=>{try{
    await image.decode();if(epoch!==generation||settled)return finish(cancelled());
    if(!current()){dispose(image);finish();return;}
+   sourceDimensions.set(f.file,Math.max(image.naturalWidth,image.naturalHeight));
+   maxDimension=Math.min(maxDimension,sourceDimensions.get(f.file)!);
    const previous=images.get(f.file);
    const ratio=Math.min(1,maxDimension/Math.max(image.naturalWidth,image.naturalHeight));
    if(ratio<1){const resized=surface(Math.max(1,Math.ceil(image.naturalWidth*ratio)),Math.max(1,Math.ceil(image.naturalHeight*ratio)));const c=resized.getContext('2d') as CanvasRenderingContext2D|null;if(!c)throw Error('Scene resize context');c.imageSmoothingQuality='high';c.drawImage(image,0,0,resized.width,resized.height);images.set(f.file,resized);image.src='';}
@@ -87,9 +98,12 @@ function bakeStatic(stage:StageId){
   const min=Math.sqrt(Math.max(0,(sum-Math.sqrt(Math.max(0,sum*sum-4*det*det)))/2));if(min<1e-6)return;
   scale=Math.max(scale,Math.max(image.width/f.width,image.height/f.height)/min);
  }
+ // Rooftop buildings use density 2; tiny scaled vents must not inflate the whole bake.
+ if(stage==='rooftop')scale=Math.min(scale,2);
  x=Math.floor(x*scale)/scale;y=Math.floor(y*scale)/scale;const width=Math.ceil((right-x)*scale),height=Math.ceil((bottom-y)*scale);
  // A bake may add at most 16 MiB and never more pixels than the sources it replaces.
- const sourcePixels=layers.reduce((n,layer)=>{const image=images.get(data!.symbols[layer.id][0].file)!;return n+image.width*image.height;},0);
+ const sources=new Set(layers.map(layer=>images.get(data!.symbols[layer.id][0].file)!));
+ const sourcePixels=[...sources].reduce((n,image)=>n+image.width*image.height,0);
  if(width*height>Math.min(4*1024*1024,sourcePixels)||width>8192||height>8192)return;
  const image=surface(width,height),c=image.getContext('2d') as CanvasRenderingContext2D|null;if(!c){dispose(image);return;}
  c.scale(scale,scale);c.translate(-x,-y);
@@ -114,13 +128,15 @@ function prepareScrollTextures(stage:StageId){
   images.set(f.file,tile);scrollTextures.add(f.file);dispose(image);
  }
 }
-const normalizeScale=(value:number)=>Math.max(.5,Math.min(4,Number.isFinite(value)?value:1));
+const normalizeScale=(value:number)=>2**Math.ceil(Math.log2(Math.max(.5,Math.min(4,Number.isFinite(value)?value:1))));
 function backgroundLimit(stage:StageId){return stage==='space'?1024*backgroundScale:Infinity;}
 /** Reloads only background pixels. The visible image survives until a replacement decodes. */
 export function ensureOriginalSceneResolution(stage:StageId,backingScale:number):Promise<void>{
  const scale=normalizeScale(backingScale);
  if(activeStage!==stage||!stageLoads.has(stage))return loadOriginalScenes(stage,scale);
- if(scale===backgroundScale)return backgroundLoad??stageLoads.get(stage)!;
+ if(stage!=='space')return stageLoads.get(stage)!;
+ const backgrounds=data?.symbols[data.stages[stage].background];
+ if(scale===backgroundScale||backgrounds?.every(f=>imageLimit(f,1024*scale)===imageLimit(f,1024*backgroundScale)))return backgroundLoad??stageLoads.get(stage)!;
  backgroundScale=scale;const request=++backgroundRequest,epoch=generation;
  const task=(async()=>{await stageLoads.get(stage);if(epoch!==generation)throw cancelled();
   if(request!==backgroundRequest)return;
@@ -130,8 +146,9 @@ export function ensureOriginalSceneResolution(stage:StageId,backingScale:number)
 }
 /** Preload defaults to 1; the scene passes canvas.width / 600 when a backing store exists. */
 export function loadOriginalScenes(stage:StageId='rooftop',resolution=1):Promise<void>{
- if(activeStage&&activeStage!==stage)releaseOriginalScenes();activeStage=stage;
- const existing=stageLoads.get(stage);if(existing)return ensureOriginalSceneResolution(stage,resolution);
+ clearTimeout(idleTimer);idleTimer=undefined;
+ if(activeStage&&activeStage!==stage)releaseOriginalScenes(true);activeStage=stage;
+ const existing=stageLoads.get(stage);if(existing){const epoch=generation;return ensureOriginalSceneResolution(stage,resolution).catch(async error=>{await existing;if(epoch!==generation||!data?.symbols[data.stages[stage].background]?.every(f=>images.has(f.file)))throw error;});}
  backgroundScale=normalizeScale(resolution);const epoch=generation;
  const task=(async()=>{if(!data)await loadData(epoch);if(epoch!==generation)throw cancelled();compile(stage);
   const s=data!.stages[stage],ids=new Set([s.background,...s.placements.flatMap(p=>p.id?[p.id]:[])]);
@@ -177,9 +194,11 @@ function viewportBake(stage:StageId,view:View|undefined,scale:number):Bake|undef
  const width=Math.ceil(view.width*scale),height=Math.ceil(view.height*scale);
  let cache=viewBakes.get(stage);
  if(width*height>4*1024*1024||width<1||height<1||width>8192||height>8192){if(cache?.image)dispose(cache.image);viewBakes.delete(stage);return;}
- if(!cache){viewBakes.set(stage,{...view,scale,count,image:null});return;}
- if(cache.x!==view.x||cache.y!==view.y||cache.width!==view.width||cache.height!==view.height||cache.scale!==scale){if(cache.image)dispose(cache.image);cache.image=null;cache.x=view.x;cache.y=view.y;cache.width=view.width;cache.height=view.height;cache.scale=scale;return;}
+ const now=performance.now();
+ if(!cache){viewBakes.set(stage,{...view,scale,count,image:null,stableSince:now});return;}
+ if(cache.x!==view.x||cache.y!==view.y||cache.width!==view.width||cache.height!==view.height||cache.scale!==scale){if(cache.image)dispose(cache.image);cache.image=null;cache.x=view.x;cache.y=view.y;cache.width=view.width;cache.height=view.height;cache.scale=scale;cache.stableSince=now;return;}
  if(!cache.image){
+  if(now-cache.stableSince<120)return;
   const image=surface(width,height),context=image.getContext('2d') as CanvasRenderingContext2D|null;if(!context){dispose(image);return;}
   context.imageSmoothingQuality='high';context.scale(scale,scale);context.translate(-view.x,-view.y);
   const layers=compiled.get(stage)![0];

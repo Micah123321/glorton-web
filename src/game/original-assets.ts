@@ -13,6 +13,8 @@ let activeLoad:{key:string;task:Promise<void>}|null=null;
 const images=new Map<string,Texture>(),textureLoads=new Map<string,Promise<void>>(),textureCancels=new Map<string,()=>void>();
 let pinnedTextures=new Set<string>();
 let textureMisses=0,textureDecodes=0;
+let idleBudget=0,idleTimer:ReturnType<typeof setTimeout>|undefined;
+const textureBytes=(texture:Texture)=>texture.source.width*texture.source.height*4;
 const skinNames=['red','blue','green','orange'];
 const starColors=['#ffde19','#00f5ff','#ff5ec5'];
 const commonSymbols=['BoomStar','BoomWave','BoomMatter','PunchDamage','PlayerDeath','Spawn1','Shield','Puff','MineVisible','GrenadeVisible','ItemIndicator'];
@@ -20,9 +22,11 @@ const projectileSymbols:Partial<Record<CharacterId,string[]>>={peach:['Bullet','
 let animationClock=new WeakMap<Readonly<Fighter>,{state:string;started:number;hitAtMs?:number}>();
 let lastFrame=new WeakMap<Readonly<Fighter>,PreviousFrame>();
 const cancelled=()=>new DOMException('Original asset request superseded','AbortError');
-function closeTexture(texture:Texture){if('close' in texture.source)texture.source.close();}
+function closeTexture(texture:Texture){if('close' in texture.source)texture.source.close();else texture.source.src='';}
 function trimTextures(){
- for(const [file,texture] of images)if(!pinnedTextures.has(file)){closeTexture(texture);images.delete(file);}
+ const spare=[...images].filter(([file])=>!pinnedTextures.has(file)).sort((a,b)=>a[1].used-b[1].used);
+ let bytes=spare.reduce((n,[,texture])=>n+textureBytes(texture),0);
+ for(const [file,texture] of spare){if(bytes<=idleBudget)break;bytes-=textureBytes(texture);closeTexture(texture);images.delete(file);}
 }
 async function loadTexture(file:string,epoch=generation):Promise<void>{
  if(images.has(file))return;
@@ -35,7 +39,8 @@ async function loadTexture(file:string,epoch=generation):Promise<void>{
   image.onload=async()=>{let source:HTMLImageElement|ImageBitmap=image;try{
    await image.decode();if(settled||epoch!==generation)throw cancelled();
    if(typeof createImageBitmap==='function')try{source=await createImageBitmap(image);}catch{if(settled||epoch!==generation)throw cancelled();}
-   if(settled||epoch!==generation||!pinnedTextures.has(file)){if('close' in source)source.close();throw cancelled();}
+   if(source!==image)image.src='';
+   if(settled||epoch!==generation||!pinnedTextures.has(file)){closeTexture({source,used:0});throw cancelled();}
    images.set(file,{source,used:++tick});textureDecodes++;trimTextures();settled=true;image.onload=null;image.onerror=null;resolve();
   }catch(error){fail(error);}};
   image.onerror=()=>fail(Error('Original texture '+file));
@@ -52,6 +57,7 @@ async function loadMetadata():Promise<void>{
  }else await pending;
 }
 export function loadOriginalAssets(fighters:readonly Pick<Fighter,'character'|'skin'>[]=[],allCharacters=false,starItems=false):Promise<void>{
+ clearTimeout(idleTimer);idleTimer=undefined;
  const roster=fighters.map((f,index)=>({character:f.character,skin:f.skin??skinNames[('id' in f&&typeof f.id==='number'?f.id:index)%4]}));
  const key=JSON.stringify([allCharacters,starItems,roster.map(f=>[f.character,f.skin]).sort()]);
  if(activeLoad?.key===key)return activeLoad.task;
@@ -71,16 +77,25 @@ async function prepareOriginalAssets(fighters:readonly Pick<Fighter,'character'|
   const skins=allCharacters?new Set(fighters.length?fighters.map(f=>f.skin??'red'):['red']):new Set(fighters.filter(f=>f.character===character).map(f=>f.skin??'red'));
   for(const skin of skins){for(const clip of Object.values(data.characters[character].actions))include(clip.id,skin);for(const name of ['Shield','Spawn1'])include(data.exports[name],skin);if(character==='peach')include(data.exports.PeachUpperFired,skin);}
  }
- pinnedTextures=files;for(const [file,cancel] of textureCancels)if(!files.has(file)){cancel();textureCancels.delete(file);textureLoads.delete(file);}trimTextures();
+ pinnedTextures=files;for(const file of files){const texture=images.get(file);if(texture)texture.used=++tick;}for(const [file,cancel] of textureCancels)if(!files.has(file)){cancel();textureCancels.delete(file);textureLoads.delete(file);}trimTextures();
  const queue=[...files];let next=0;
  await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{while(next<queue.length){if(epoch!==generation||request!==selection)throw cancelled();await loadTexture(queue[next++],epoch);}}));
  if(epoch!==generation||request!==selection)throw cancelled();decoded=true;
 }
+/** Retain a bounded recent set while menus are open; active match textures stay pinned. */
+export function suspendOriginalAssets():void {
+ generation++;selection++;decoded=false;activeLoad=null;metadataController?.abort();metadataController=null;pending=null;
+ for(const cancel of textureCancels.values())cancel();textureCancels.clear();textureLoads.clear();
+ pinnedTextures.clear();idleBudget=32*1024*1024;trimTextures();
+ lastFrame=new WeakMap();animationClock=new WeakMap();animationResults=new WeakMap();fighterBounds=new WeakMap();fighterBodyBounds=new WeakMap();
+ clearTimeout(idleTimer);idleTimer=setTimeout(()=>releaseOriginalAssets(),60000);
+}
 export function releaseOriginalAssets():void {
+ clearTimeout(idleTimer);idleTimer=undefined;idleBudget=0;
  generation++;selection++;decoded=false;activeLoad=null;metadataController?.abort();metadataController=null;pending=null;atlas=null;
  for(const cancel of textureCancels.values())cancel();textureCancels.clear();textureLoads.clear();
  for(const texture of images.values())closeTexture(texture);images.clear();pinnedTextures.clear();
- lastFrame=new WeakMap();animationClock=new WeakMap();animationResults=new WeakMap();fighterBounds=new WeakMap();
+ lastFrame=new WeakMap();animationClock=new WeakMap();animationResults=new WeakMap();fighterBounds=new WeakMap();fighterBodyBounds=new WeakMap();
 }
 // Compatibility query: decode readiness belongs to the resource set, not a drawing context.
 export function warmOriginalAssets(_context?:CanvasRenderingContext2D):boolean {return decoded;}
@@ -162,7 +177,7 @@ export function drawOriginalFighter(c:CanvasRenderingContext2D,f:Readonly<Fighte
   let prior=lastFrame.get(f);if(!prior){prior={frame:ready,texture,matrix,hand,character:f.character,skin};lastFrame.set(f,prior);}else{prior.frame=ready;prior.texture=texture;prior.matrix=matrix;prior.hand=hand;prior.character=f.character;prior.skin=skin;}
   if(!pinnedTextures.has(ready.file))texture.used=++tick;
   c.save();c.translate(f.x,f.y);c.scale(animation.facing,1);
-  if(f.invulnerableMs>0&&Math.floor(timeMs/80)%2)c.globalAlpha=.4;
+  if(f.invulnerableMs>0&&Math.floor(timeMs/80)%2)c.globalAlpha*=.4;
   // A few vector sparkles keep the star cue without a per-fighter blurred layer.
   if((f.starMs??0)>0){c.save();c.fillStyle=starColors[Math.floor(timeMs/100)%3];const phase=timeMs*.008;for(let i=0;i<3;i++){const angle=phase+i*Math.PI*2/3;c.fillRect(Math.cos(angle)*24-2,-23+Math.sin(angle)*23-2,4,4);}c.restore();}
   c.transform(matrix.sx,matrix.r1,matrix.r0,matrix.sy,matrix.tx,matrix.ty);
@@ -181,12 +196,20 @@ export function originalPortrait(character:CharacterId,skin='red'):string {
  return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+character+'" viewBox="0 0 120 120"><image href="/original/portraits/'+character+'-'+skin+'.png" x="5" y="5" width="110" height="110" preserveAspectRatio="xMidYMid meet"/></svg>';
 }
 let fighterBounds=new WeakMap<Readonly<Fighter>,{left:number;right:number;top:number;bottom:number}>();
-export function originalFighterBounds(f:Readonly<Fighter>,timeMs:number){
- let bounds=fighterBounds.get(f);if(!bounds){bounds={left:0,right:0,top:0,bottom:0};fighterBounds.set(f,bounds);}
+let fighterBodyBounds=new WeakMap<Readonly<Fighter>,{left:number;right:number;top:number;bottom:number}>();
+export function originalFighterBounds(f:Readonly<Fighter>,timeMs:number){return fighterVisualBounds(f,timeMs,false);}
+export function originalFighterBodyBounds(f:Readonly<Fighter>,timeMs:number){return fighterVisualBounds(f,timeMs,true);}
+function fighterVisualBounds(f:Readonly<Fighter>,timeMs:number,bodyOnly:boolean){
+ const cache=bodyOnly?fighterBodyBounds:fighterBounds;
+ let bounds=cache.get(f);if(!bounds){bounds={left:0,right:0,top:0,bottom:0};cache.set(f,bounds);}
  const animation=originalFighterAnimation(f,timeMs),char=atlas?.characters[f.character],clip=char?.actions[animation.state]??char?.actions.stil;
  let fr=animation.frame;if(clip&&loops.has(animation.state))fr%=clip.frames;
  const sprite=f.character==='peach'&&f.action==='upSpecial'&&f.fired?(atlas?.exports.PeachUpperFired??clip?.id):clip?.id;
- const frame=sprite===undefined?undefined:selectedFrame(sprite,f.skin??skinNames[f.id%4],fr);
+ // Attack and electric clips bake effects into their raster bounds. Accessories use
+ // the neutral body registration under the action matrix, never the effect extents.
+ const bodyReference=bodyOnly&&(f.action!=='none'||animation.state==='electrocuted');
+ const frameId=bodyReference?char?.actions.stil.id:sprite;
+ const frame=frameId===undefined?undefined:selectedFrame(frameId,f.skin??skinNames[f.id%4],bodyReference?0:fr);
  if(!clip||!frame){bounds.left=f.x-20;bounds.right=f.x+20;bounds.top=f.y-42;bounds.bottom=f.y;return bounds;}
  const m=clip.matrix,x0=-frame.ox,y0=-frame.oy,x1=x0+frame.width,y1=y0+frame.height;
  const ax=f.x+(x0*m.sx+y0*m.r0+m.tx)*animation.facing,bx=f.x+(x1*m.sx+y0*m.r0+m.tx)*animation.facing,cx=f.x+(x0*m.sx+y1*m.r0+m.tx)*animation.facing,dx=f.x+(x1*m.sx+y1*m.r0+m.tx)*animation.facing;

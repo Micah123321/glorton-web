@@ -2,7 +2,7 @@ export type FrameLimit=0|30|60|120;
 export interface CanvasScene {
  create(canvas:HTMLCanvasElement,mount:HTMLElement):void;
  update(time:number,delta:number):void;
- render(delta:number,context:CanvasRenderingContext2D):void;
+ render(delta:number,context:CanvasRenderingContext2D):boolean|void;
  resize():void;
  destroy():void;
 }
@@ -28,6 +28,8 @@ export class CanvasHost {
  private request=0;
  private previous=0;
  private paintDelta=0;
+ private fpsStart:number|null=null;
+ private fpsFrames=0;
  private stopped=false;
  constructor(readonly scene:CanvasScene,readonly mount:HTMLElement,width:number,height:number,private readonly frameLimit:()=>FrameLimit){
   this.canvas.width=width;this.canvas.height=height;
@@ -37,21 +39,24 @@ export class CanvasHost {
   document.addEventListener('visibilitychange',this.visibility);
   this.request=requestAnimationFrame(this.tick);
  }
- private visibility=()=>{this.previous=0;this.paintDelta=0;this.paintClock.reset();};
+ private visibility=()=>{this.previous=0;this.paintDelta=0;this.fpsStart=null;this.fpsFrames=0;this.loop.actualFps=0;this.paintClock.reset();};
  private tick=(now:number)=>{
   if(this.stopped)return;
   const delta=this.previous?Math.min(125,Math.max(0,now-this.previous)):0;this.previous=now;
-  if(delta>0)this.loop.actualFps=this.loop.actualFps?this.loop.actualFps*.9+(1000/delta)*.1:1000/delta;
+  if(this.fpsStart===null)this.fpsStart=now;
   this.scene.update(now,delta);
   if(this.stopped)return;
   this.paintDelta+=delta;
-  if(this.paintClock.due(now,this.frameLimit())){this.scene.render(this.paintDelta,this.context);this.paintDelta=0;}
+  if(this.paintClock.due(now,this.frameLimit())){if(this.scene.render(this.paintDelta,this.context)!==false)this.fpsFrames++;this.paintDelta=0;}
+  if(now-this.fpsStart>=500){this.loop.actualFps=this.fpsFrames*1000/(now-this.fpsStart);this.fpsFrames=0;this.fpsStart=now;}
   if(!this.stopped)this.request=requestAnimationFrame(this.tick);
  };
  resize(width:number,height:number){
+  const changed=this.canvas.width!==width||this.canvas.height!==height;
   if(this.canvas.width!==width)this.canvas.width=width;
   if(this.canvas.height!==height)this.canvas.height=height;
   this.scene.resize();
+  if(changed){this.paintClock.reset();if(this.scene.render(0,this.context)!==false)this.fpsFrames++;}
  }
  destroy(_remove=true){
   if(this.stopped)return;this.stopped=true;cancelAnimationFrame(this.request);

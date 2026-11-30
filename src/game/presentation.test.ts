@@ -115,9 +115,12 @@ test('match notices use explicit sudden-death state and respect unlimited time',
  assert.equal(matchStatusText(e),'最后 10 秒');e.remainingMs=0;assert.equal(matchStatusText(e),'');
  assert.equal(matchStatusText({...e,remainingMs:30000,suddenDeath:{participants:[0,1],remainingMs:30000,startedAtMs:0}}),'突然死亡 · 30 秒 · 最后一命');
  e.config.timeLimitMs=0;e.remainingMs=9000;assert.equal(matchStatusText(e),'');
- e.config.mode='endurance';e.enduranceKills=9;e.enduranceLevel=3;
- assert.equal(matchStatusText(e),'耐力 Lv.3 · 9 KO · 阶段进度 4/5');
- e.enduranceStage=3;e.enduranceStageNoticeMs=3000;e.enduranceStageHeal=10;assert.equal(matchStatusText(e),'阶段 3 达成 · 伤害恢复 10%');
+ e.config.mode='endurance';
+ for(const [kills,label] of [[0,'简单'],[4,'简单'],[5,'普通'],[9,'普通'],[10,'困难'],[14,'困难'],[15,'噩梦'],[20,'噩梦']] as const){
+  e.enduranceKills=kills;e.enduranceLevel=Math.min(20,1+kills);
+  assert.equal(matchStatusText(e),`耐力 · ${label} · ${kills} KO · 阶段进度 ${kills%5}/5`);
+ }
+ e.enduranceStage=4;e.enduranceStageNoticeMs=3000;e.enduranceStageHeal=10;assert.equal(matchStatusText(e),'阶段 4 达成 · 噩梦 · 伤害恢复 10%');
  e.phase='finished';assert.equal(matchStatusText(e),'');
 });
 

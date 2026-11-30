@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 async function start(page:Page){
- await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="peach"]').click();await page.locator('[data-player="1"][data-character="trash"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
+ await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="peach"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="trash"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const a=(window as any).__ARENA__;return a?.engine?.timeMs>3200&&a.assets().pending===0;});
  await page.evaluate(()=>{const a=(window as any).__ARENA__,e=a.engine;a.input.reset();e.projectiles=[];e.effects=[];e.explosions=[];e.specialFields=[];for(const [i,f]of e.fighters.entries())Object.assign(f,{x:i?800:500,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',action:'none',actionMs:0,actionFrame:0,spawnMs:0,invulnerableMs:0,stunMs:0,hitstopMs:0,damage:0,combo:2,jumpCount:0,targetId:null,fired:false,actionHit:[]});});
 }

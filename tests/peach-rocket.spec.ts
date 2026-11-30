@@ -7,7 +7,7 @@ test('peach rockets climb, travel forward on both sides, and detonate on terrain
  page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url());});
  await page.goto('/');await page.locator('[data-action="versus"]').click();
  await page.locator('[data-player="0"][data-character="peach"]').click();
- await page.locator('[data-player="1"][data-character="trash"]').click();
+ await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="trash"]').click();
  await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e.phase==='playing'&&e.timeMs>3200&&(window as any).__ARENA__.assets().loaded;});
  for(const facing of [1,-1]){

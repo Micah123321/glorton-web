@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import fs from 'node:fs';
 test('a 180ms stall does not leave input clock lagging and pause never rewinds render time',async({page})=>{
- await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="default"]').click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();await page.waitForFunction(()=>(window as any).__ARENA__?.engine?.timeMs>700);
+ await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="default"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();await page.waitForFunction(()=>(window as any).__ARENA__?.engine?.timeMs>700);
  const values=[];
  for(const delay of [0,180,0]){
   await page.evaluate(delay=>{const api=(window as any).__ARENA__;api.input.reset();Object.assign(api.engine.fighters[0],{x:500,y:152.65,vx:0,vy:0,grounded:true,platformId:'upper',state:'idle',action:'none',spawnMs:0,stunMs:0,hitstopMs:0});const finish=performance.now()+delay;while(performance.now()<finish){}},delay);await page.waitForTimeout(80);

@@ -1,7 +1,8 @@
 import type {Effect,Fighter,CharacterId} from './model';
-import {SUPER_SPECIALS} from './combat-rules';
+import {getForm} from './forms';
+import {drawFormAccessory,drawFormMotif} from './form-art';
 import {drawFighter} from './art';
-import {originalFighterBounds} from './original-assets';
+import {originalFighterBodyBounds} from './original-assets';
 
 type Ctx=CanvasRenderingContext2D;
 const TAU=Math.PI*2;
@@ -85,24 +86,24 @@ export function drawSuperCinematics(c:Ctx,effects:readonly Effect[],fighters:rea
   const fx=active[active.length-1-index],character=fx.character!;let source:Fighter|undefined;
   for(const fighter of fighters)if(fighter.id===fx.owner){source=fighter;break;}
   if(!source)continue;
-  const t=Math.max(0,fx.ageMs/fx.lifeMs),theme=SUPER_THEMES[character];
+  const form=getForm(character,(source as Fighter&{form?:string}).form),t=Math.max(0,fx.ageMs/fx.lifeMs),theme=SUPER_THEMES[character];
   const entrance=Math.min(1,(fx.ageMs+16)/38),alpha=Math.min(1,(fx.lifeMs-fx.ageMs)/Math.min(36,fx.lifeMs*.3)),direction=fx.facing===-1?-1:1;
   const y=top+index*(band+gap),slant=14;
   c.save();c.globalAlpha=alpha;c.translate((1-entrance)*w*.18*-direction,y);
   c.beginPath();c.moveTo(0,slant);c.lineTo(w,0);c.lineTo(w,band-slant);c.lineTo(0,band);c.closePath();c.clip();
   background(c,layout,theme.dark);
-  motif(c,character,w,band,t,theme.accent);
+  if(form.id==='classic')motif(c,character,w,band,t,theme.accent);else drawFormMotif(c,form.id,w,band,t,theme.accent);
   line(c,0,slant,w,0,theme.accent,4);line(c,0,band,w,band-slant,theme.accent,4);
   let actor=actors.get(fx);
   if(!actor){actor={...source};actors.set(fx,actor);}else Object.assign(actor,source);
   actor.x=0;actor.y=0;actor.character=character;actor.skin=fx.skin;actor.facing=direction;actor.state='attack';actor.action=character==='coffee'?'uppercut':'superSpecial';actor.actionMs=85;
   actor.voidMs=0;actor.electricMs=0;actor.starMs=0;actor.spawnMs=0;actor.invulnerableMs=0;actor.hitstopMs=0;actor.heldItem=null;
-  const b=originalFighterBounds(actor,time),zoom=Math.min(band*.94/Math.max(1,b.bottom-b.top),w*.37/Math.max(1,b.right-b.left))*(1+.08*t);
+  const b=originalFighterBodyBounds(actor,time),zoom=Math.min(band*(form.id==='classic'?.94:.58)/Math.max(1,b.bottom-b.top),w*.37/Math.max(1,b.right-b.left))*(1+.08*t);
   const centerX=direction===1?w*.24:w*.76;
-  c.save();c.translate(centerX,band*.52);c.scale(zoom,zoom);c.translate(-(b.left+b.right)/2,-(b.top+b.bottom)/2);drawFighter(c,actor,time);c.restore();
+  c.save();c.translate(centerX,band*(form.id==='classic'?.52:.58));c.scale(zoom,zoom);c.translate(-(b.left+b.right)/2,-(b.top+b.bottom)/2);drawFighter(c,actor,time);drawFormAccessory(c,actor,time);c.restore();
   const textX=direction===1?w*.47:w*.06;c.textAlign='left';c.textBaseline='middle';
-  c.fillStyle=theme.accent;c.font=layout.labelFont;c.fillText(theme.label,textX,band*.3);
-  c.fillStyle='#fff8ed';c.font=layout.nameFont;c.fillText(SUPER_SPECIALS[character].name,textX,band*.57,w*.46);
+  c.fillStyle=theme.accent;c.font=layout.labelFont;c.fillText(form.id==='classic'?theme.label:form.name,textX,band*.3);
+  c.fillStyle='#fff8ed';c.font=layout.nameFont;c.fillText(form.ultimateName,textX,band*.57,w*.46);
   c.restore();
  }c.restore();active.length=0;
 }

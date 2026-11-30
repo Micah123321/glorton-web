@@ -6,7 +6,7 @@ import {idleInput} from './game/model';
 for(const mode of ['classic','modern'] as const)for(const direction of ['left','right'] as const)test(mode+' '+direction+' super chord keeps attack-time direction after all keys release',()=>{
  const input=new InputBuffer(),b=DEFAULT_BINDINGS[0];input.feed(b.down,true,0);input.feed(b[direction],true,1);input.feed(b.special,true,2);
  input.feed(b.special,false,3);input.feed(b[direction],false,4);input.feed(b.down,false,5);
- const c=input.sample(16,mode)[0];assert.equal(c.specialPressed,true);assert.equal(c.downModifier,true);assert.equal(c.superDirection,direction==='left'?-1:1);assert.equal(c.down,mode==='modern');assert.equal(c.left,false);assert.equal(c.right,false);assert.deepEqual(input.sample(32)[0],idleInput());
+ const c=input.sample(16,mode)[0];assert.equal(c.specialPressed,true);assert.equal(c.downModifier,true);assert.equal(c.superDirection,direction==='left'?-1:1);assert.equal(c.superHeld,false);assert.equal(c.down,mode==='modern');assert.equal(c.left,false);assert.equal(c.right,false);assert.deepEqual(input.sample(32)[0],idleInput());
 });
 for(const mode of ['classic','modern'] as const)test(mode+' all four seats and remapped directions produce independent super chords',()=>{
  const bindings=structuredClone(DEFAULT_BINDINGS);bindings[0].right='KeyX';const input=new InputBuffer(bindings);
@@ -43,4 +43,37 @@ test('a fresh punch keeps its source modifier while the other source holds an ol
  const old={...idleInput(),special:true,upModifier:false},upper={...idleInput(),punch:true,punchPressed:true,upModifier:true};
  assert.equal(mergeControls(old,upper).upModifier,true);assert.equal(mergeControls(upper,old).upModifier,true);
  const held={...idleInput(),punch:true,upModifier:false};assert.equal(mergeControls(held,upper).upModifier,true);
+});
+
+for(const mode of ['classic','modern'] as const)test(mode+' physical ultimate hold persists without repeating attacks and releases in the same frame',()=>{
+ const input=new InputBuffer(),b=DEFAULT_BINDINGS[0];input.feed(b.superSpecial,true,1);
+ let c=input.sample(16,mode)[0];assert.equal(c.superPressed,true);assert.equal(c.superHeld,true);
+ c=input.sample(32,mode)[0];assert.equal(c.superHeld,true);assert.equal(c.special,false);assert.ok(!c.superPressed);
+ input.feed(b.superSpecial,false,33);assert.deepEqual(input.sample(48,mode)[0],idleInput());
+ input.feed(b.superSpecial,true,49);input.feed(b.superSpecial,false,50);c=input.sample(64,mode)[0];assert.equal(c.superPressed,true);assert.equal(c.superHeld,false);assert.equal(mergeControls(c,idleInput()).superHeld,false);assert.deepEqual(input.sample(80,mode)[0],idleInput());
+});
+for(const mode of ['classic','modern'] as const)test(mode+' ultimate chord hold follows its attack key while directions remain free for aim',()=>{
+ const input=new InputBuffer(),b=DEFAULT_BINDINGS[0];input.feed(b.down,true,1);input.feed(b.right,true,2);input.feed(b.special,true,3);
+ let c=input.sample(16,mode)[0];assert.equal(c.superHeld,true);assert.equal(c.aimDown,true);assert.equal(c.superDirection,1);assert.equal(c.downModifier,true);
+ c=input.sample(32,mode)[0];assert.equal(c.superHeld,true);assert.equal(c.special,false);
+ input.feed(b.down,false,33);input.feed(b.right,false,34);input.feed(b.up,true,35);c=input.sample(48,mode)[0];assert.equal(c.superHeld,true);assert.equal(c.aimUp,true);assert.ok(!c.aimDown);assert.equal(c.special,false);
+ input.feed(b.special,false,65);assert.ok(!input.sample(80,mode)[0].superHeld);input.reset();assert.deepEqual(input.sample(96,mode)[0],idleInput());
+ input.feed(b.special,true,100);input.feed(b.down,true,101);input.feed(b.right,true,102);c=input.sample(112,mode)[0];assert.equal(c.superDirection,0);assert.ok(!c.superHeld);input.cancel(b.special);assert.ok(!input.sample(128,mode)[0].superHeld);
+});
+for(const mode of ['classic','modern'] as const)test(mode+' physical aim leaves jump, punch and lower-special semantics intact',()=>{
+ const input=new InputBuffer(),b=DEFAULT_BINDINGS[0];input.feed(b.up,true,1);let c=input.sample(16,mode)[0];assert.equal(c.aimUp,true);assert.equal(c.jump,mode==='modern');assert.equal(c.upModifier,false);
+ input.feed(b.down,true,17);input.feed(b.punch,true,18);c=input.sample(32,mode)[0];assert.equal(c.aimUp,true);assert.equal(c.aimDown,true);assert.equal(c.punchPressed,true);assert.ok(!c.superHeld);
+ input.reset();input.feed(b.downSpecial,true,33);c=input.sample(48,mode)[0];assert.equal(c.downModifier,true);assert.ok(!c.aimDown);assert.ok(!c.superHeld);
+ input.reset();input.feed(b.down,true,49);input.feed(b.special,true,50);c=input.sample(64,mode)[0];assert.equal(c.downModifier,true);assert.equal(c.superDirection,0);assert.ok(!c.superHeld);
+ input.reset();input.feed(b.up,true,65);input.feed(b.up,false,66);c=input.sample(80,mode)[0];assert.equal(c.jumpPressed,true);assert.ok(!c.aimUp);
+});
+test('physical holds respect sample timestamps, remapped seats and cancellation',()=>{
+ const bindings=structuredClone(DEFAULT_BINDINGS);bindings[0].superSpecial='Semicolon';const input=new InputBuffer(bindings);
+ bindings.forEach((b,i)=>{input.feed(b.superSpecial,true,20+i);input.feed(b.up,true,20+i);});assert.deepEqual(input.sample(16),bindings.map(()=>idleInput()));
+ assert.ok(input.sample(32).every(c=>c.superHeld&&c.aimUp));bindings.forEach(b=>{input.cancel(b.superSpecial);input.cancel(b.up);});assert.deepEqual(input.sample(48),bindings.map(()=>idleInput()));
+});
+test('merging independently held controls does not derive aim from delayed jump or drop pulses',()=>{
+ const held={...idleInput(),superHeld:true,aimUp:true},down={...idleInput(),aimDown:true};
+ for(const [a,b] of [[held,down],[down,held]]){const c=mergeControls(a,b);assert.equal(c.superHeld,true);assert.equal(c.aimUp,true);assert.equal(c.aimDown,true);assert.equal(c.special,false);}
+ const c=mergeControls({...idleInput(),jump:true,down:true},idleInput());for(const key of ['superHeld','aimUp','aimDown'])assert.equal(key in c,false);
 });

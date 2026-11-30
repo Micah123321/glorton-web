@@ -1,10 +1,11 @@
 import type {CharacterId, StageId} from './game/model';
+import type {FormId} from './game/forms';
 
 export const BOARD_VERSION = 'endurance-v3';
 export const CHARACTERS: readonly CharacterId[] = ['strawberry','peach','trash','coffee','default','aubergine'];
 export const STAGES: readonly StageId[] = ['rooftop','mogadishu','b52','space'];
 export interface BoardRules {opponents:number;stage:StageId;stocks:number;itemFrequency:number;starItems:boolean}
-export interface ScoreEntry {id:string;name:string;character:CharacterId;kills:number;durationMs:number;createdAt:number}
+export interface ScoreEntry {id:string;name:string;character:CharacterId;form?:FormId;kills:number;durationMs:number;createdAt:number}
 export function validRules(value: unknown): value is BoardRules {
  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
  const r=value as BoardRules;

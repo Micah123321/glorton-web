@@ -1,7 +1,8 @@
 import test,{type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 // Only the renderer is imported; its model import is type-only. No app, worker or storage starts.
-import {ensureOriginalSceneResolution,loadOriginalScenes,releaseOriginalScenes,originalSceneCacheStats,drawOriginalBackground,drawOriginalScene} from './original-scenes';
+import {ensureOriginalSceneResolution,loadOriginalScenes,releaseOriginalScenes,suspendOriginalScenes,originalSceneCacheStats,drawOriginalBackground,drawOriginalScene} from './original-scenes';
 class Context {
  calls:{name:string;args:unknown[]}[]=[];fillStyle='';
  save(){this.calls.push({name:'save',args:[]});}restore(){this.calls.push({name:'restore',args:[]});}
@@ -17,12 +18,16 @@ class Canvas {context=new Context();constructor(public width:number,public heigh
 const identity={sx:1,sy:1,r0:0,r1:0,tx:0,ty:0};
 const frame=(file:string,width=100,height=50)=>({file,width,height,ox:10,oy:5,opaque:true});
 function fixture(){return {symbols:{1:[frame('background')],2:[frame('first')],3:[frame('second')],4:[frame('moving')]},stages:{rooftop:{frames:2,background:1,placements:[{frame:1,depth:1,id:2,matrix:identity},{frame:1,depth:2,id:3,matrix:{...identity,tx:50}},{frame:1,depth:3,id:4,matrix:{...identity,ty:70}},{frame:2,depth:3,matrix:{...identity,tx:20,ty:70}}]},space:{frames:1,background:1,placements:[]},b52:{frames:2,background:1,placements:[] as {frame:number;depth:number;id:number;matrix:typeof identity}[]}}};}
-function setup(t:TestContext,source=fixture()){
+function setup(t:TestContext,source=fixture(),size={width:200,height:100}){
  releaseOriginalScenes();let fail=false,hold=false;const created:FakeImage[]=[];
  class FakeImage {
-  width=200;height=100;naturalWidth=200;naturalHeight=100;onload:(()=>unknown)|null=null;onerror:(()=>unknown)|null=null;value='';
+  width=size.width;height=size.height;naturalWidth=size.width;naturalHeight=size.height;onload:(()=>unknown)|null=null;onerror:(()=>unknown)|null=null;value='';
   constructor(){created.push(this);}
-  get src(){return this.value;}set src(value:string){this.value=value;if(value)queueMicrotask(()=>{if(fail)this.onerror?.();else if(!hold)this.onload?.();});}
+  get src(){return this.value;}set src(value:string){this.value=value;if(value){
+   const f=(Object.values(source.symbols).flat() as {file:string;pixelWidth?:number;pixelHeight?:number}[]).find(f=>value.endsWith('/'+f.file));
+   this.width=this.naturalWidth=f?.pixelWidth??size.width;this.height=this.naturalHeight=f?.pixelHeight??size.height;
+   queueMicrotask(()=>{if(fail)this.onerror?.();else if(!hold)this.onload?.();});
+  }}
   async decode(){}
  }
  t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>source} as Response));
@@ -30,6 +35,14 @@ function setup(t:TestContext,source=fixture()){
  t.after(()=>releaseOriginalScenes());
  return {created,setFail(value:boolean){fail=value;},setHold(value:boolean){hold=value;},source};
 }
+test('menu scene cache reuses surfaces, expires and drops oversized scenes',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const env=setup(t);await loadOriginalScenes('rooftop');
+ const images=env.created.length;suspendOriginalScenes();await loadOriginalScenes('rooftop');assert.equal(env.created.length,images);
+ suspendOriginalScenes();t.mock.timers.tick(60000);assert.equal(originalSceneCacheStats().decodedBytes,0);
+ await loadOriginalScenes('space');env.created.at(-1)!.width=8192;env.created.at(-1)!.height=8192;
+ suspendOriginalScenes();assert.equal(originalSceneCacheStats().decodedBytes,0);
+});
+
 test('failed fetch and image promises can retry',async t=>{
  const env=setup(t);env.setFail(true);await assert.rejects(loadOriginalScenes());assert.equal(originalSceneCacheStats().stageLoads,0);assert.equal(originalSceneCacheStats().imageLoads,0);
  env.setFail(false);await loadOriginalScenes();assert.equal(originalSceneCacheStats().bakes,1);
@@ -76,7 +89,7 @@ test('animation handles negative time and authored loop seam',async t=>{
 });
 
 test('resolution reload keeps old background and bakes until the latest decode commits',async t=>{
- const env=setup(t);await loadOriginalScenes('space',.5);
+ const env=setup(t,fixture(),{width:4096,height:4096});await loadOriginalScenes('space',.5);
  const old=new Context();drawOriginalBackground(old.asCanvas(),'space',{x:0,y:0,z:1},600,400);
  const previous=old.calls.find(c=>c.name==='drawImage')!.args[0];
  env.setHold(true);const first=ensureOriginalSceneResolution('space',2);for(let i=0;i<5;i++)await Promise.resolve();
@@ -86,11 +99,11 @@ test('resolution reload keeps old background and bakes until the latest decode c
  const during=new Context();drawOriginalBackground(during.asCanvas(),'space',{x:0,y:0,z:1},600,400);assert.equal(during.calls.find(c=>c.name==='drawImage')!.args[0],previous);
  latest.width=latest.naturalWidth=4096;latest.height=latest.naturalHeight=4096;await latest.onload?.();await second;
  superseded.width=superseded.naturalWidth=4096;superseded.height=superseded.naturalHeight=4096;await superseded.onload?.();await first;
- assert.equal(originalSceneCacheStats().imagePixels,3072*3072);assert.equal(originalSceneCacheStats().images,1);
+ assert.equal(originalSceneCacheStats().imagePixels,4096*4096);assert.equal(originalSceneCacheStats().images,1);
  const count=env.created.length;await ensureOriginalSceneResolution('space',3);assert.equal(env.created.length,count);
 });
 test('failed background replacement retains old pixels and retries same resolution',async t=>{
- const env=setup(t);await loadOriginalScenes('space',.5);const pixels=originalSceneCacheStats().imagePixels;
+ const env=setup(t,fixture(),{width:4096,height:4096});await loadOriginalScenes('space',.5);const pixels=originalSceneCacheStats().imagePixels;
  env.setFail(true);await assert.rejects(ensureOriginalSceneResolution('space',2));assert.equal(originalSceneCacheStats().imagePixels,pixels);
  env.setFail(false);await ensureOriginalSceneResolution('space',2);assert.equal(originalSceneCacheStats().images,1);
 });
@@ -121,12 +134,98 @@ test('affine center culling preserves mirrored skewed geometry',async t=>{
 });
 
 test('large sparse scenes cache stationary visible pixels and invalidate on view or density change',async t=>{
+ let now=0;t.mock.method(performance,'now',()=>now);
  const source=fixture();source.stages.rooftop.frames=1;
  source.stages.rooftop.placements=Array.from({length:9},(_,i)=>({frame:1,depth:i+1,id:2,matrix:{...identity,tx:i*1000}}));setup(t,source);await loadOriginalScenes();
  const view={x:-10,y:-5,width:180,height:90};const first=new Context();drawOriginalScene(first.asCanvas(),'rooftop',0,view,2);assert.equal(originalSceneCacheStats().bakes,0);
- const second=new Context();drawOriginalScene(second.asCanvas(),'rooftop',0,view,2);const image=second.calls.find(c=>c.name==='drawImage')!.args[0] as Canvas;assert.equal(image.width,360);assert.equal(image.height,180);assert.equal(originalSceneCacheStats().bakedPixels,64800);
+ now=120;const second=new Context();drawOriginalScene(second.asCanvas(),'rooftop',0,view,2);const image=second.calls.find(c=>c.name==='drawImage')!.args[0] as Canvas;assert.equal(image.width,360);assert.equal(image.height,180);assert.equal(originalSceneCacheStats().bakedPixels,64800);
  const third=new Context();drawOriginalScene(third.asCanvas(),'rooftop',33,view,2);assert.strictEqual(third.calls.find(c=>c.name==='drawImage')!.args[0],image);
  drawOriginalScene(new Context().asCanvas(),'rooftop',50,{...view,x:1000},2);assert.equal(image.width,0);assert.equal(originalSceneCacheStats().bakedPixels,0);
  drawOriginalScene(new Context().asCanvas(),'rooftop',67,view,100);assert.equal(originalSceneCacheStats().bakedPixels,0);
- drawOriginalScene(new Context().asCanvas(),'rooftop',80,view,1);drawOriginalScene(new Context().asCanvas(),'rooftop',90,view,1);assert.equal(originalSceneCacheStats().bakedPixels,16200);releaseOriginalScenes();assert.equal(originalSceneCacheStats().bakedPixels,0);
+ drawOriginalScene(new Context().asCanvas(),'rooftop',80,view,1);now+=120;drawOriginalScene(new Context().asCanvas(),'rooftop',90,view,1);assert.equal(originalSceneCacheStats().bakedPixels,16200);releaseOriginalScenes();assert.equal(originalSceneCacheStats().bakedPixels,0);
+});
+
+function realManifest(){return JSON.parse(readFileSync(new URL('../../public/original/scenes.json',import.meta.url),'utf8')) as ReturnType<typeof fixture>;}
+
+test('real rooftop manifest bakes 37 layers at building density and releases unique sources',async t=>{
+ const source=realManifest(),env=setup(t,source);await loadOriginalScenes('rooftop');
+ const c=new Context();drawOriginalScene(c.asCanvas(),'rooftop',0);const draws=c.calls.filter(c=>c.name==='drawImage');
+ assert.equal(draws.length,2);const bake=draws[0].args[0] as Canvas;
+ assert.deepEqual([bake.width,bake.height],[1757,1166]);assert.deepEqual(bake.context.calls.find(c=>c.name==='scale')!.args,[2,2]);
+ assert.equal(bake.context.calls.filter(c=>c.name==='drawImage').length,37);
+ assert.equal(originalSceneCacheStats().bakedPixels,2048662);assert.equal(originalSceneCacheStats().images,2);
+ assert.equal(env.created.filter(image=>image.src==='').length,5);
+ const count=env.created.length;await ensureOriginalSceneResolution('rooftop',4);assert.equal(env.created.length,count);
+ const moved=new Context();drawOriginalScene(moved.asCanvas(),'rooftop',100,{x:500,y:100,width:600,height:400},2);
+ assert.strictEqual(moved.calls.find(c=>c.name==='drawImage')!.args[0],bake);
+});
+
+test('repeated placements cannot inflate the unique source budget',async t=>{
+ const source=fixture();source.stages.rooftop.frames=1;
+ source.stages.rooftop.placements=Array.from({length:8},(_,i)=>({frame:1,depth:i+1,id:2,matrix:{...identity,tx:i*50}}));
+ setup(t,source);await loadOriginalScenes();assert.equal(originalSceneCacheStats().bakes,0);
+});
+
+test('non-rooftop static bakes retain density above two',async t=>{
+ const source=fixture();source.stages.b52.placements=[{frame:1,depth:1,id:2,matrix:{...identity,sx:.5,sy:.5}},{frame:1,depth:2,id:3,matrix:{...identity,sx:.5,sy:.5,tx:25}}];
+ setup(t,source);await loadOriginalScenes('b52');const c=new Context();drawOriginalScene(c.asCanvas(),'b52',0);
+ const bake=c.calls.find(c=>c.name==='drawImage')!.args[0] as Canvas;
+ assert.deepEqual(bake.context.calls.find(c=>c.name==='scale')!.args,[4,4]);
+});
+
+test('Space resize quantizes boundaries and shares pending work within each bucket',async t=>{
+ const env=setup(t,fixture(),{width:4096,height:4096});await loadOriginalScenes('space',.5);
+ for(const [scale,dimension] of [[.5,512],[.50001,1024],[.99999,1024],[1,1024],[1.00001,2048],[1.99999,2048],[2,2048],[2.00001,4096],[4,4096],[10,4096]] as const){
+  const before=env.created.length,previous=originalSceneCacheStats().imagePixels;
+  await ensureOriginalSceneResolution('space',scale);assert.equal(originalSceneCacheStats().imagePixels,dimension*dimension);
+  assert.equal(env.created.length-before,previous===dimension*dimension?0:1);
+ }
+ await ensureOriginalSceneResolution('space',.5);env.setHold(true);const count=env.created.length;
+ const first=ensureOriginalSceneResolution('space',.51),second=ensureOriginalSceneResolution('space',.99);assert.strictEqual(first,second);
+ for(let i=0;i<5;i++)await Promise.resolve();assert.equal(env.created.length,count+1);await env.created.at(-1)!.onload?.();await first;
+ env.setHold(false);for(let i=0;i<100;i++)await ensureOriginalSceneResolution('space',.51+i*.004);assert.equal(env.created.length,count+1);
+});
+
+test('Space skips buckets equal to or larger than the decoded original',async t=>{
+ const env=setup(t,fixture(),{width:1024,height:768});await loadOriginalScenes('space',1);const count=env.created.length;
+ for(const scale of [1.01,2,2.01,4,1])await ensureOriginalSceneResolution('space',scale);
+ assert.equal(env.created.length,count);assert.equal(originalSceneCacheStats().imagePixels,1024*768);
+ await ensureOriginalSceneResolution('space',.5);assert.equal(env.created.length,count+1);assert.equal(originalSceneCacheStats().imagePixels,512*384);
+ env.setHold(true);const native=ensureOriginalSceneResolution('space',1),larger=ensureOriginalSceneResolution('space',4);assert.strictEqual(native,larger);
+ for(let i=0;i<5;i++)await Promise.resolve();assert.equal(env.created.length,count+2);await env.created.at(-1)!.onload?.();await native;
+});
+
+test('returning to the cached Space bucket invalidates an older larger decode',async t=>{
+ const env=setup(t,fixture(),{width:4096,height:4096});await loadOriginalScenes('space',1);env.setHold(true);
+ const pending=ensureOriginalSceneResolution('space',2);for(let i=0;i<5;i++)await Promise.resolve();const stale=env.created.at(-1)!;
+ await ensureOriginalSceneResolution('space',.9);await stale.onload?.();await pending;
+ assert.equal(originalSceneCacheStats().imagePixels,1024*1024);assert.equal(stale.src,'');
+});
+
+test('real Space manifest reaches native pixels once at the highest bucket',async t=>{
+ const env=setup(t,realManifest());await loadOriginalScenes('space',2);await ensureOriginalSceneResolution('space',2.001);
+ const count=env.created.length,c=new Context();drawOriginalBackground(c.asCanvas(),'space',{x:0,y:0,z:1},600,400);
+ const image=c.calls.find(c=>c.name==='drawImage')!.args[0] as Canvas;assert.deepEqual([image.width,image.height],[3136,2777]);
+ for(const scale of [2.1,3,3.99,4])await ensureOriginalSceneResolution('space',scale);assert.equal(env.created.length,count);
+});
+
+test('viewport requires stable elapsed time and never draws a stale moving view',async t=>{
+ let now=0;t.mock.method(performance,'now',()=>now);const source=fixture();source.stages.rooftop.frames=1;
+ source.stages.rooftop.placements=Array.from({length:9},(_,i)=>({frame:1,depth:i+1,id:2,matrix:{...identity,tx:i*1000}}));
+ setup(t,source);await loadOriginalScenes();const view={x:-10,y:-5,width:180,height:90};
+ for(let i=0;i<10;i++){
+  now=i*32;drawOriginalScene(new Context().asCanvas(),'rooftop',now,{...view,x:view.x+i},2);
+  now+=16;drawOriginalScene(new Context().asCanvas(),'rooftop',now,{...view,x:view.x+i},2);assert.equal(originalSceneCacheStats().bakes,0);
+ }
+ now=500;drawOriginalScene(new Context().asCanvas(),'rooftop',0,view,2);
+ now=619;drawOriginalScene(new Context().asCanvas(),'rooftop',0,view,2);assert.equal(originalSceneCacheStats().bakes,0);
+ now=620;const stable=new Context();drawOriginalScene(stable.asCanvas(),'rooftop',0,view,2);const bake=stable.calls.find(c=>c.name==='drawImage')!.args[0] as Canvas;
+ assert.equal(originalSceneCacheStats().bakes,1);now=621;const moving=new Context();drawOriginalScene(moving.asCanvas(),'rooftop',0,{...view,x:990},2);
+ assert.equal(originalSceneCacheStats().bakes,0);assert.equal(bake.width,0);assert.ok(moving.calls.filter(c=>c.name==='drawImage').every(c=>c.args[0]!==bake));
+});
+
+test('cached stage stays playable when a resolution upgrade fails and retries later',async t=>{
+ const env=setup(t,fixture(),{width:4096,height:4096});await loadOriginalScenes('space',1);env.setFail(true);
+ await loadOriginalScenes('space',2);const c=new Context();assert.equal(drawOriginalBackground(c.asCanvas(),'space',{x:0,y:0,z:1},600,400),true);assert.equal(originalSceneCacheStats().imagePixels,1024*1024);
+ env.setFail(false);await ensureOriginalSceneResolution('space',2);assert.equal(originalSceneCacheStats().imagePixels,2048*2048);
 });

@@ -63,7 +63,7 @@ for(const stepMs of [25,STEP_MS]){
  });
 }
 test('role identity retains movement and weight with twelve damage coffee shots',()=>{
- assert.deepEqual(Object.values(CHARACTER).map(c=>[c.weight,c.speed]),[[.5,.5],[.4,.5],[.6,.4],[.4,.7],[.5,.5],[.5,.6]]);
+ assert.deepEqual(Object.values(CHARACTER).map(c=>[c.weight,c.speed]),[[.5,.5],[.4,.5],[.6,.4],[.4,.625],[.5,.5],[.5,.6]]);
  assert.equal(PROJECTILE_RULES.energy.speed,6.5);assert.equal(PROJECTILE_RULES.energy.damage,7);
  assert.equal(PROJECTILE_RULES.poop.damage,12);assert.equal(PROJECTILE_RULES.pencil.damage,20);
 });

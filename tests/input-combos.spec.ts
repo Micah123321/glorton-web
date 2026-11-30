@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 
 async function play(page:Page){
  await page.goto('/');await page.locator('[data-action=versus]').click();
- await page.locator('[data-player="0"][data-character=peach]').click();await page.locator('[data-player="1"][data-character=peach]').click();
+ await page.locator('[data-player="0"][data-character=peach]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character=peach]').click();
  await page.locator('[data-action=map]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action=start]').click();
  await page.waitForFunction(()=>{const e=(window as any).__ARENA__?.engine;return e?.phase==='playing'&&e.timeMs>700;});
  await page.evaluate(()=>{

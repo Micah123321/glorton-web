@@ -3,7 +3,7 @@ async function start(page:Page,mode='versus'){
  await page.goto('/');await page.locator('[data-action="'+mode+'"]').click();
  await expect(page.locator('[data-action="map"]')).toBeDisabled();
  await page.locator('[data-player="0"][data-character="strawberry"]').click();
- await page.locator('[data-player="1"][data-character="peach"]').click();
+ await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();
  await page.locator('[data-action="map"]').click();await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const e=(window as any).__ARENA__.engine;return e?.phase==='playing'&&e.timeMs>3100;});
 }
@@ -31,12 +31,12 @@ test('key rebinding, conflict feedback, audio and storage survive reload',async(
 test('solo opponent fights without player input',async({page})=>{await start(page,'solo');await expect.poll(()=>page.evaluate(()=>(window as any).__ARENA__.engine.fighters[0].damage),{timeout:12000}).toBeGreaterThan(0);});
 test('narrow layout and selection cards keep readable separated content',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto('/');expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);await page.screenshot({path:'artifacts/home-mobile.png',fullPage:true});
- await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-player="1"][data-character="strawberry"]').click();
+ await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="strawberry"]').click();
  const overlap=await page.locator('.fighter-card').evaluateAll(cards=>cards.some(c=>{const a=c.querySelector('.fighter-art')!.getBoundingClientRect(),b=c.querySelector('.fighter-name')!.getBoundingClientRect();return a.bottom>b.top;}));expect(overlap).toBe(false);await page.screenshot({path:'artifacts/select-mobile.png',fullPage:true});
  await page.locator('[data-action="map"]').click();await page.locator('[data-action="start"]').click();await page.waitForTimeout(4200);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);await page.screenshot({path:'artifacts/battle-mobile.png',fullPage:true});
 });
 
 test('production build loads the real static bundle without development hooks',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url());});
- await page.goto('http://127.0.0.1:5174/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await page.locator('[data-action="start"]').click();await page.waitForTimeout(4200);await expect(page.locator('canvas')).toHaveCount(1);expect(await page.evaluate(()=>'__ARENA__' in window)).toBe(false);await page.screenshot({path:'artifacts/production-battle.png',fullPage:true});expect(errors).toEqual([]);
+ await page.goto('http://127.0.0.1:5174/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="strawberry"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();await page.locator('[data-action="map"]').click();await page.locator('[data-action="start"]').click();await page.waitForTimeout(4200);await expect(page.locator('canvas')).toHaveCount(1);expect(await page.evaluate(()=>'__ARENA__' in window)).toBe(false);await page.screenshot({path:'artifacts/production-battle.png',fullPage:true});expect(errors).toEqual([]);
 });

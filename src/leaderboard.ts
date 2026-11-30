@@ -1,4 +1,5 @@
 import type {CharacterId} from './game/model';
+import type {FormId} from './game/forms';
 import type {BoardRules, ScoreEntry} from './leaderboard-rules';
 export type {BoardRules, ScoreEntry} from './leaderboard-rules';
 
@@ -23,7 +24,7 @@ async function api<T>(path:string,body?:unknown):Promise<T>{
   throw error;
  }finally{clearTimeout(timer);}
 }
-export function startRun(rules:BoardRules,character:CharacterId){return api<{runToken:string;playerName?:string}>('/api/endurance/start',{...rules,character});}
+export function startRun(rules:BoardRules,character:CharacterId,form?:FormId){return api<{runToken:string;playerName?:string}>('/api/endurance/start',{...rules,character,form});}
 export function savePlayerName(name:string){return api<{name:string}>('/api/player',{name});}
 export function finishRun(runToken:string,name:string,kills:number,durationMs:number){return api<{entry:ScoreEntry}>('/api/endurance/finish',{runToken,name,kills,durationMs});}
 export function loadLeaderboard(rules:BoardRules){return api<{entries:ScoreEntry[]}>('/api/leaderboard?'+new URLSearchParams({opponents:String(rules.opponents),stage:rules.stage,stocks:String(rules.stocks),itemFrequency:String(rules.itemFrequency),starItems:String(rules.starItems)}));}

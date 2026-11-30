@@ -60,6 +60,10 @@ export async function optimizeOriginalAtlas({out='public/original',baseline='.ve
  }
  // Skin-invariant clips use the red entry through the runtime's existing fallback.
  for(const [key,refs] of references){if(key.startsWith('red:'))continue;const red=references.get('red:'+key.split(':')[1]);if(red&&red.length===refs.length&&refs.every((ref,i)=>ref.rect.digest===red[i].rect.digest&&geometry.every(k=>ref.frame[k]===red[i].frame[k])))references.delete(key);}
+ // Missing variants also cover manifests deduplicated by an earlier optimization run.
+ for(const [character,data] of Object.entries(atlas.characters))for(const clip of Object.values(data.actions)){
+  const red=references.get('red:'+clip.id);if(red&&skins.some(skin=>skin!=='red'&&!references.has(skin+':'+clip.id)))for(const ref of red)ref.group='projectile-'+character;
+ }
  const groups=new Map();
  for(const refs of references.values())for(const ref of refs){let group=groups.get(ref.group);if(!group){group=new Map();groups.set(ref.group,group);}let item=group.get(ref.rect.digest);if(!item){item={w:ref.rect.w,h:ref.rect.h,pixels:ref.rect.pixels,digest:ref.rect.digest};group.set(item.digest,item);}ref.item=item;}
  const written=new Set(),textures={};

@@ -1,4 +1,5 @@
 import {ONLINE_VERSION,ROOM_CHARACTERS,validCpuLevel,defaultRoomRules,type RoomMember,type RoomRules,type RoomTicket,type RoomState,type ClientMessage,type ServerMessage} from './online-protocol';
+import {isEnabledForm,type FormId} from './game/forms';
 const STORAGE='glorton-online-seat-v1';
 export class OnlineClient {
  ticket:RoomTicket|null=null;
@@ -27,15 +28,25 @@ export class OnlineClient {
   if(!field||field.disabled)return;
   const seat=Number(field.dataset.onlineCpuSeat),key=field.dataset.onlineCpuField;
   if(key==='character')this.setCpu('update',seat,{character:field.value as RoomMember['character']});
+  if(key==='form')this.setCpu('update',seat,{form:field.value as FormId});
   if(key==='aiLevel')this.setCpu('update',seat,{aiLevel:Number(field.value)});
   if(key==='team')this.setCpu('update',seat,{team:Number(field.value)});
  };
- setCpu(action:'add'|'update'|'remove',seat:number,patch:Partial<Pick<RoomMember,'character'|'aiLevel'|'team'>>={}){
+ member(character:RoomMember['character'],team:number,form?:FormId){
+  const room=this.room,me=room?.members.find(m=>m.id===this.ticket?.memberId);
+  if(!room||room.phase!=='lobby'||!this.connected||!me?.connected||me.cpu||!ROOM_CHARACTERS.includes(character)||!Number.isInteger(team)||team<0||team>3||form!==undefined&&!isEnabledForm(character,form))return false;
+  return this.send({type:'member',character,team,...(form===undefined?{}:{form})});
+ }
+ cpu(seat:number,options:Partial<Pick<RoomMember,'character'|'form'|'aiLevel'|'team'>>&{action?:'add'|'update'|'remove'}={}){
+  const {action,...patch}=options;return this.setCpu(action??(this.room?.members.some(m=>m.seat===seat)?'update':'add'),seat,patch);
+ }
+ setCpu(action:'add'|'update'|'remove',seat:number,patch:Partial<Pick<RoomMember,'character'|'form'|'aiLevel'|'team'>>={}){
   const room=this.room,me=room?.members.find(m=>m.id===this.ticket?.memberId);
   if(!room||room.phase!=='lobby'||!this.connected||!me?.connected||me.cpu||room.hostId!==me.id||!Number.isInteger(seat)||seat<0||seat>=room.rules.capacity)return false;
   const member=room.members.find(m=>m.seat===seat);
   if(action==='add'?!!member||room.members.length>=room.rules.capacity:!member?.cpu)return false;
   if(patch.character!==undefined&&!ROOM_CHARACTERS.includes(patch.character)||patch.aiLevel!==undefined&&!validCpuLevel(patch.aiLevel)||patch.team!==undefined&&(!Number.isInteger(patch.team)||patch.team<0||patch.team>3))return false;
+  if(patch.form!==undefined&&!isEnabledForm(patch.character??member?.character??ROOM_CHARACTERS[seat],patch.form))return false;
   return this.send({type:'cpu',action,seat,revision:room.revision,...patch});
  }
  private bindControls(){if(typeof document==='undefined')return;this.controlsDocument=document;document.addEventListener('click',this.cpuClick);document.addEventListener('change',this.cpuChange);}

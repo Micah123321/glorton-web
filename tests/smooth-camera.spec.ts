@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import fs from 'node:fs';
 async function start(page:Page,stage='rooftop',four=false){
- await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="trash"]').click();await page.locator('[data-player="1"][data-character="trash"]').click();
+ await page.goto('/');await page.locator('[data-action="versus"]').click();await page.locator('[data-player="0"][data-character="trash"]').click();await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="trash"]').click();
  if(four)for(const id of [2,3]){await page.locator('[data-slot="'+id+'"][data-field="role"]').selectOption('human');await page.locator('[data-player="'+id+'"][data-character="trash"]').click();}
  await page.locator('[data-action="map"]').click();await page.locator('[data-stage="'+stage+'"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();await page.waitForFunction(()=>(window as any).__ARENA__?.engine?.timeMs>700);
 }

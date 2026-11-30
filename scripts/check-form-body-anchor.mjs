@@ -1,0 +1,13 @@
+import {chromium} from '@playwright/test';
+import fs from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const url='http://127.0.0.1:5173/',out='artifacts/forms/body-anchor-live';await fs.mkdir(out,{recursive:true});
+const browser=await chromium.launch({headless:true}),errors=[],results=[];
+const cases=[['strawberry','thorn_queen'],['peach','demolition'],['trash','scrap_fortress'],['coffee','double_espresso'],['default','magnetic_core'],['aubergine','sword_master']];
+try{const context=await browser.newContext({viewport:{width:1375,height:825}});await context.route('**/api/**',r=>r.fulfill({status:200,contentType:'application/json',body:'{"entries":[]}'}));const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
+for(const [character,form] of cases){await page.goto(url);await page.locator('[data-action=form-trial]').click();await page.locator('[data-character='+character+']').click();await page.locator('[data-form='+form+']').click();await page.locator('[data-action=trial-start]').click();await page.waitForFunction(()=>window.__ARENA__?.engine?.phase==='playing');
+for(const [label,action,grounded,facing] of [['ground-right','special',true,1],['air-left','special',false,-1],['upper-right','upSpecial',false,1]]){
+ const result=await page.evaluate(async({action,grounded,facing})=>{const a=await import('/src/game/original-assets.ts'),e=window.__ARENA__.engine;e.paused=false;e.resetTutorial();e.phase='playing';e.countdownMs=0;e.timeMs=2000+(action==='upSpecial'?400:grounded?0:200);e.config.ai=[false,false];const p=e.platforms.find(p=>p.id==='roof');for(const [i,f] of e.fighters.entries())Object.assign(f,{x:p.x+280+i*180,y:p.y-(grounded?0:60),vx:0,vy:0,grounded,platformId:grounded?p.id:null,action:'none',state:'idle',spawnMs:0,invulnerableMs:0,stunMs:0,hitstopMs:0});const f=e.fighters[0];Object.assign(f,{action,state:'attack',actionMs:400,facing});e.paused=true;return {character:f.character,action,grounded,facing,x:f.x,full:{...a.originalFighterBounds(f,e.timeMs)},body:{...a.originalFighterBodyBounds(f,e.timeMs)}};},{action,grounded,facing});
+ assert.ok(result.body.right-result.body.left<40);assert.ok(Math.abs((result.body.left+result.body.right)/2-result.x)<15);await page.waitForTimeout(100);await page.screenshot({path:out+'/'+form+'-'+label+'.png',fullPage:true});results.push(result);
+}
+}assert.deepEqual(errors,[]);await fs.writeFile(out+'/result.json',JSON.stringify({url,results,errors},null,2));console.log(JSON.stringify({cases:results.length,errors}));await context.close();}finally{await browser.close();}

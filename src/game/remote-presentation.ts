@@ -10,9 +10,9 @@ export interface RemoteHistory {
  visualState(frame:number):EngineSnapshot|undefined;
 }
 const BUFFER_FRAMES=1;
-const sameLife=(a:Fighter,b:Fighter)=>a.id===b.id&&a.deaths===b.deaths&&a.character===b.character&&(a.state==='spawn')===(b.state==='spawn')&&(a.state==='eliminated')===(b.state==='eliminated');
+const sameLife=(a:Fighter,b:Fighter)=>a.id===b.id&&a.deaths===b.deaths&&a.character===b.character&&a.form===b.form&&!(a.formState?.down?.phase==='return'&&b.formState?.down?.phase!=='return')&&(a.state==='spawn')===(b.state==='spawn')&&(a.state==='eliminated')===(b.state==='eliminated');
 const continuousFighter=(a:Fighter,b:Fighter)=>sameLife(a,b)&&b.spawnMs<=a.spawnMs&&(b.voidMs??0)<=(a.voidMs??0)&&Math.hypot(b.x-a.x,b.y-a.y)<120;
-type RemoteObject={id:number;owner?:number|null;x:number;y:number;ageMs:number;kind:string;rotation?:number;state?:string;heldBy?:number|null;charging?:boolean;exploded?:boolean;resolved?:boolean;platformId?:string|null};
+type RemoteObject={id:number;owner?:number|null;x:number;y:number;ageMs:number;kind:string;rotation?:number;state?:string;phase?:string;heldBy?:number|null;charging?:boolean;exploded?:boolean;resolved?:boolean;platformId?:string|null};
 
 function platformPoint(platform:StageDefinition['platforms'][number],frame:number,point:{x:number;y:number}){
  point.x=platform.x;point.y=platform.y;
@@ -34,6 +34,7 @@ export class RemotePresentation {
  private readonly attackCopies=new Map<number,EngineSnapshot['superAttacks'][number]>();
  private readonly effectCopies=new Map<number,EngineSnapshot['effects'][number]>();
  private readonly itemCopies=new Map<number,EngineSnapshot['items'][number]>();
+ private readonly formCopies=new Map<number,EngineSnapshot['formEntities'][number]>();
  private readonly nextObjects=new Map<number,RemoteObject>();
  private readonly localIds=new Set<number>();
  private readonly activeIds=new Set<number>();
@@ -46,7 +47,8 @@ export class RemotePresentation {
  public stalls=0;
  public resets=0;
  get diagnostics(){return {frame:this.cursor,latest:this.source?.visualFrame??0,bufferFrames:this.bufferFrames,stalls:this.stalls,resets:this.resets};}
- use(source:RemoteHistory){if(source!==this.source){this.source=source;this.cursor=null;this.bufferFrames=BUFFER_FRAMES;this.actors.clear();this.projectileCopies.clear();this.fieldCopies.clear();this.attackCopies.clear();this.effectCopies.clear();this.itemCopies.clear();this.previousPose.clear();this.offsets.clear();this.stalls=this.resets=0;}}
+ use(source:RemoteHistory){if(source!==this.source){this.source=source;this.cursor=null;this.bufferFrames=BUFFER_FRAMES;this.actors.clear();this.projectileCopies.clear();this.fieldCopies.clear();this.attackCopies.clear();this.effectCopies.clear();this.itemCopies.clear();this.formCopies.clear();this.previousPose.clear();this.offsets.clear();this.stalls=this.resets=0;}}
+ private visualState(frame:number){const state=this.source?.visualState(frame);return state?.version===5?state:undefined;}
  private updatePlatforms(timeMs:number,localTimeMs:number,stage:StageId='rooftop'){
   const definition=getStage(stage);
   if(stage!==this.stage){this.stage=stage;this.platformOffsets.clear();for(const platform of definition.platforms)this.platformOffsets.set(platform.id,{x:0,y:0});}
@@ -71,7 +73,7 @@ export class RemotePresentation {
    const copy=existing?updateRenderCopy(existing,old):{...old};
    if(!existing)copies.set(old.id,copy);
    this.activeIds.add(old.id);
-   const continuous=next&&next.owner===old.owner&&next.kind===old.kind&&next.state===old.state&&next.heldBy===old.heldBy&&next.charging===old.charging&&next.exploded===old.exploded&&next.resolved===old.resolved&&next.ageMs>=old.ageMs&&Math.hypot(next.x-old.x,next.y-old.y)<120;
+   const continuous=next&&next.owner===old.owner&&next.kind===old.kind&&next.phase===old.phase&&next.state===old.state&&next.heldBy===old.heldBy&&next.charging===old.charging&&next.exploded===old.exploded&&next.resolved===old.resolved&&next.ageMs>=old.ageMs&&Math.hypot(next.x-old.x,next.y-old.y)<120;
    if(continuous){
     copy.x+=(next.x-old.x)*alpha;copy.y+=(next.y-old.y)*alpha;copy.ageMs+=(next.ageMs-old.ageMs)*alpha;
     if(old.rotation!==undefined&&next.rotation!==undefined)copy.rotation=interpolateRotation(old.rotation,next.rotation,alpha);
@@ -95,9 +97,9 @@ export class RemotePresentation {
   }
   if(paused)return;
   const latest=source.visualFrame,target=Math.max(0,latest-this.bufferFrames);
-  if(this.cursor===null){if(latest<BUFFER_FRAMES)return;this.cursor=source.visualState(target)?target:latest;}
+  if(this.cursor===null){if(latest<BUFFER_FRAMES)return;this.cursor=this.visualState(target)?target:latest;}
   else {
-   if(latest-this.cursor>12&&source.visualState(target)){this.cursor=target;this.previousPose.clear();this.offsets.clear();this.resets++;}
+   if(latest-this.cursor>12&&this.visualState(target)){this.cursor=target;this.previousPose.clear();this.offsets.clear();this.resets++;}
    const gap=latest-this.cursor;
    // A broad dead band prevents packet cadence from modulating walking speed.
    const rate=gap>this.bufferFrames+1?1.1:gap<this.bufferFrames?.95:1;
@@ -105,10 +107,10 @@ export class RemotePresentation {
    if(next>latest+1e-6){this.stalls++;this.bufferFrames=2;}
    this.cursor=Math.min(latest,next);
   }
-  let at=Math.floor(this.cursor),a=source.visualState(at);
-  if(!a){at=source.visualState(target)?target:latest;this.cursor=at;a=source.visualState(at);this.resets++;}
-  if(!a)return;
-  const b=source.visualState(at+1)??a,alpha=this.cursor-at;
+  let at=Math.floor(this.cursor),a=this.visualState(at);
+  if(!a){at=this.visualState(target)?target:latest;this.cursor=at;a=this.visualState(at);this.resets++;}
+  if(!a){this.cursor=null;this.previousPose.clear();this.offsets.clear();return;}
+  const b=this.visualState(at+1)??a,alpha=this.cursor-at;
   this.updatePlatforms(a.timeMs+(b.timeMs-a.timeMs)*alpha,view.timeMs,a.config.stage);
   for(let seat=0;seat<view.fighters.length;seat++){
    if(seat===source.localSeat)continue;
@@ -123,11 +125,11 @@ export class RemotePresentation {
    }
    const prior=this.previousPose.get(old.id);
    if(prior){
-    const frame=Math.floor(prior.frame),first=source.visualState(frame)?.fighters[seat],last=source.visualState(frame+1)?.fighters[seat]??first,t=prior.frame-frame;
+    const frame=Math.floor(prior.frame),first=this.visualState(frame)?.fighters[seat],last=this.visualState(frame+1)?.fighters[seat]??first,t=prior.frame-frame;
     if(first&&last&&sameLife(prior.fighter,first)&&sameLife(old,prior.fighter)&&Math.hypot(old.x-prior.fighter.x,old.y-prior.fighter.y)<120){
      const continuous=continuousFighter(first,last);
      const x=first.x+(continuous?(last.x-first.x)*t:0),y=first.y+(continuous?(last.y-first.y)*t:0),dx=prior.fighter.x-x,dy=prior.fighter.y-y;
-     if(Math.hypot(dx,dy)<120){const offset=this.offsets.get(old.id)??{x:0,y:0};offset.x+=dx;offset.y+=dy;this.offsets.set(old.id,offset);}else this.offsets.delete(old.id);
+     if(Math.hypot(dx,dy)>=120)this.offsets.delete(old.id);else if(dx||dy){const offset=this.offsets.get(old.id)??{x:0,y:0};offset.x+=dx;offset.y+=dy;this.offsets.set(old.id,offset);}
     }else this.offsets.delete(old.id);
    }
    if(prior){prior.frame=this.cursor;updateRenderCopy(prior.fighter,copy);}else this.previousPose.set(old.id,{frame:this.cursor,fighter:{...copy}});
@@ -137,6 +139,7 @@ export class RemotePresentation {
   }
   // Remote-owned missiles and casts share their owner's playback time.
   this.owned(view.projectiles,a.projectiles,b.projectiles,this.projectileCopies,alpha,source.localSeat);
+  this.owned(view.formEntities,a.formEntities??[],b.formEntities??[],this.formCopies,alpha,source.localSeat);
   this.owned(view.specialFields,a.specialFields,b.specialFields,this.fieldCopies,alpha,source.localSeat);
   this.owned(view.superAttacks,a.superAttacks,b.superAttacks,this.attackCopies,alpha,source.localSeat);
   this.owned(view.effects,a.effects,b.effects,this.effectCopies,alpha,source.localSeat);

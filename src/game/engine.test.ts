@@ -459,7 +459,7 @@ test('four human slots move independently and omitted controls are idle', () => 
   e.fighters.forEach((f,i)=>{f.x=400+i*100;});
   e.step([input({left:true}),input({right:true}),input({left:true}),input({left:true})]);
   near(e.fighters[0].vx,-4.8); near(e.fighters[1].vx,4.8);
-  near(e.fighters[2].vx,-3.84); near(e.fighters[3].vx,-6.72);
+  near(e.fighters[2].vx,-3.84); near(e.fighters[3].vx,-6);
   e.step([]); assert.ok(e.fighters.every(f => f.vx === 0));
   assert.throws(() => match({characters:['peach']}), /2 to 4/);
 });
@@ -553,7 +553,7 @@ test('every stage uses its own four spawns and blast bounds', () => {
 });
 
 test('all six fighters retain weight and speed with current special timeline lengths', () => {
-  const expected = {strawberry:[.5,.5,15,10],peach:[.4,.5,12,20],trash:[.6,.4,13,20],coffee:[.4,.7,16,10],default:[.5,.5,9,19],aubergine:[.5,.6,10,15]};
+  const expected = {strawberry:[.5,.5,15,10],peach:[.4,.5,12,20],trash:[.6,.4,13,20],coffee:[.4,.625,16,10],default:[.5,.5,9,19],aubergine:[.5,.6,10,15]};
   for(const character of Object.keys(expected) as CharacterId[]) {
     const c=CHARACTER[character]; assert.deepEqual([c.weight,c.speed,c.specialFrames,c.upFrames],expected[character]);
     for(const hz of [25,STEP_MS]) for(const action of ['special','upSpecial'] as const) {

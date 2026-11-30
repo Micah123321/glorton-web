@@ -106,7 +106,7 @@ export function drawVoidPortal(c:Ctx,x:number,y:number,facing:number,age:number,
 }
 function flame(c:Ctx,a:Attack,t:number){
  const phase=a.ageMs*.026,length=a.range*(.77+.23*unit(a.ageMs/75));
- c.globalAlpha*=.48+.52*unit((1-t)*6);c.scale(length/100,.87+.10*Math.sin(phase));
+ c.globalAlpha*=.48+.52*unit((1-t)*6);c.scale(length/100,a.radius/34*(.94+.06*Math.sin(phase)));
  shape(c,'M0 0 Q9 -5 18 -4 Q28 -6 36 -17 L34 -10 Q44 -9 54 -24 Q56 -17 49 -11 Q69 -19 71 -33 Q77 -24 65 -13 Q80 -12 92 -25 Q93 -16 83 -8 Q94 -8 100 -16 Q98 -2 86 3 L96 4 Q85 14 72 11 Q80 16 91 13 Q79 26 60 19 Q65 25 73 27 Q57 29 46 18 L48 24 Q36 21 27 11 Q31 17 35 18 Q19 15 13 7 Q6 4 0 3Z','rgba(217,66,48,.83)');
  shape(c,'M0 1 Q14 -3 22 -2 Q33 -4 41 -12 L38 -6 Q50 -6 60 -18 Q60 -12 56 -7 Q73 -12 79 -21 Q77 -10 70 -4 Q85 -7 91 -12 Q89 -2 78 3 L85 4 Q77 9 62 8 Q67 15 73 16 Q57 18 46 11 L51 16 Q36 14 27 7 Q13 6 0 2Z','#ffad49');
  shape(c,'M0 1 Q20 -3 30 -1 L44 -7 L39 -2 Q56 -3 68 -10 Q63 -2 55 1 L66 2 Q55 7 42 4 L47 8 Q32 7 25 4 Q12 3 0 2Z','#fff0a1');

@@ -7,7 +7,7 @@ import {handleApi,type Database} from './index';
 import {globalLeaderboard} from './global-board';
 import {
  BOARD_VERSION,SCORE_VERSION,STAGES,boardKey,compositeScore,scoreBreakdown,
- type BoardRules,type GlobalLeaderboard,
+ type BoardRules,type GlobalLeaderboard,type ScoreEntry,
 } from '../src/leaderboard-rules';
 
 const rules:BoardRules={opponents:2,stage:'rooftop',stocks:3,itemFrequency:3,starItems:false};
@@ -30,12 +30,13 @@ function addRun(sqlite:DatabaseSync,input:SeedRun){
  ).run(input.id,'token-'+input.id,'client',input.rulesVersion??BOARD_VERSION,r.opponents,r.stage,r.stocks,
   r.itemFrequency,Number(r.starItems),'coffee',started,completed,'Raw name',kills,duration,input.playerId,boardKey(r));
 }
-function fixture(beforeGlobal?:(sqlite:DatabaseSync)=>void){
+function fixture(beforeGlobal?:(sqlite:DatabaseSync)=>void,beforeFormMetadata?:(sqlite:DatabaseSync)=>void){
  const sqlite=new DatabaseSync(':memory:');
  // Never open a persisted database; every fixture applies the complete migration chain.
  try{
   for(const name of readdirSync(migrationDirectory).filter(name=>/^\d+.*\.sql$/.test(name)).sort()){
    if(name==='0003_global_scores.sql')beforeGlobal?.(sqlite);
+   if(name==='0005_form_metadata.sql')beforeFormMetadata?.(sqlite);
    sqlite.exec(readFileSync(new URL(name,migrationDirectory),'utf8'));
   }
  }catch(error){sqlite.close();throw error;}
@@ -64,7 +65,7 @@ function fixture(beforeGlobal?:(sqlite:DatabaseSync)=>void){
  const legacy=async(overrides:Partial<BoardRules>={})=>{
   const query=new URLSearchParams(Object.entries({...rules,...overrides}).map(([key,value])=>[key,String(value)]));
   const response=await call('/api/leaderboard?'+query);assert.equal(response.status,200);
-  return await response.json() as {entries:{id:string;name:string;kills:number}[];rulesVersion:string;verified:false};
+  return await response.json() as {entries:ScoreEntry[];rulesVersion:string;verified:false};
  };
  return {sqlite,DB,reads,call,start,finish,board,legacy};
 }
@@ -77,12 +78,13 @@ test('global migration preserves raw data and chooses the best score from all hi
   addRun(sqlite,{id:'old-score-best',playerId:'history',kills:11,durationMs:1100});
   addRun(sqlite,{id:'rival-best',playerId:'rival',kills:12,durationMs:240000});
   sqlite.prepare('INSERT INTO endurance_scores(player_id,board_key,run_id,kills,duration_ms,created_at) SELECT player_id,board_key,id,kills,duration_ms,completed_at FROM endurance_runs WHERE id=?').run('old-ko-best');
-  raw=sqlite.prepare('SELECT * FROM endurance_runs ORDER BY id').all();
+  raw=sqlite.prepare('SELECT * FROM endurance_runs ORDER BY id').all().map(row=>({...row}));
   players=sqlite.prepare('SELECT * FROM endurance_players ORDER BY id').all();
   legacyScores=sqlite.prepare('SELECT * FROM endurance_scores').all();
  });
  try{
-  assert.deepEqual(f.sqlite.prepare('SELECT * FROM endurance_runs ORDER BY id').all(),raw);
+  const migrated=f.sqlite.prepare('SELECT * FROM endurance_runs ORDER BY id').all();
+  assert.deepEqual(migrated.map(({form,...run})=>run),raw);assert.ok(migrated.every(row=>row.form==='classic'));
   assert.deepEqual(f.sqlite.prepare('SELECT * FROM endurance_players ORDER BY id').all(),players);
   assert.deepEqual(f.sqlite.prepare('SELECT * FROM endurance_scores').all(),legacyScores);
   const result=await f.board();
@@ -133,10 +135,12 @@ test('one snapshot returns top fifty and an outside personal rank without exposi
   const anonymous=await f.board();assert.equal(anonymous.entries.length,50);assert.equal(anonymous.totalPlayers,52);
   assert.equal(anonymous.personalBest,null);assert.equal(anonymous.gapToPrevious,null);
   assert.ok(anonymous.entries.every(row=>!row.isMine));
+  f.sqlite.prepare('UPDATE endurance_runs SET form=? WHERE id=?').run('double_espresso','run-51');
   const previousReads=f.reads.length,result=await f.board(identity);
   assert.equal(f.reads.length-previousReads,1);assert.equal(f.reads.at(-1)?.rows,51);
   assert.equal(result.entries.length,50);assert.equal(result.personalBest?.rank,52);
   assert.equal(result.personalBest?.isMine,true);assert.equal(result.gapToPrevious,101);
+  assert.equal(result.personalBest?.form,'double_espresso');assert.ok(result.entries.every(row=>row.form==='classic'));
   assert.ok(result.entries.every(row=>row.rank<=50&&!row.isMine));
   const serialized=JSON.stringify(result);
   for(const secret of [mine,identity['X-Player-ID'],'player_id','token_hash','client_hash','CF-Connecting-IP'])assert.equal(serialized.includes(secret),false);
@@ -154,8 +158,11 @@ test('equal scores use kills, duration, completion and id for both per-player an
    addRun(f.sqlite,{id,playerId:id,rules:{opponents:1,stocks:6},kills:2,durationMs:duration,completedAt:completed});
   addRun(f.sqlite,{id:'e',playerId:'e',rules:{opponents:1,stocks:3},kills:1,durationMs:20000});
   addRun(f.sqlite,{id:'a-worse',playerId:'a',rules:{opponents:1,stocks:6},kills:2,durationMs:80000});
+  f.sqlite.prepare('UPDATE endurance_runs SET form=? WHERE id IN (?,?)').run('double_espresso','b','a-worse');
   const result=await globalLeaderboard(f.DB,'b');
   assert.deepEqual(result.entries.map(row=>row.id),['a','b','c','d','e']);
+  assert.deepEqual(result.entries.map(row=>row.form),['classic','double_espresso','classic','classic','classic']);
+  assert.equal(result.personalBest?.form,'double_espresso');
   assert.ok(result.entries.every(row=>row.score===100));assert.equal(result.totalPlayers,5);
   assert.equal(result.personalBest?.rank,2);assert.equal(result.gapToPrevious,1);
   assert.equal((await globalLeaderboard(f.DB,'a')).gapToPrevious,null);
@@ -177,19 +184,21 @@ test('renaming a player updates historical global and legacy entries without rew
 
 test('finish derives score only from frozen rules and results while keeping legacy entry compatibility',async()=>{
  const f=fixture();try{
-  const frozenRules={...rules,opponents:3,stocks:1},token=await f.start(frozenRules);
+  const frozenRules={...rules,opponents:3,stocks:1,form:'double_espresso' as const},token=await f.start(frozenRules);
   const response=await f.call('/api/endurance/finish',{
    runToken:token,kills:3,durationMs:1000,name:'Player',score:999999999,
-   rulesVersion:'invented',rules:{...rules,opponents:1,stocks:99},opponents:1,stocks:99,
+   rulesVersion:'invented',rules:{...rules,opponents:1,stocks:99},opponents:1,stocks:99,character:'peach',form:'classic',
   },identity);
   assert.equal(response.status,200);const saved=await response.json() as any;
-  assert.equal(saved.entry.kills,3);assert.equal(saved.entry.character,'coffee');
+  assert.equal(saved.entry.kills,3);assert.equal(saved.entry.character,'coffee');assert.equal(saved.entry.form,'double_espresso');
   assert.equal(saved.score,compositeScore(3,1000,frozenRules));
   assert.deepEqual(saved.breakdown,scoreBreakdown(3,1000,frozenRules));
   assert.equal(saved.eligible,true);assert.equal(saved.verified,false);assert.equal(saved.rulesVersion,SCORE_VERSION);
   assert.equal(f.sqlite.prepare('SELECT rules_version FROM endurance_runs').get()?.rules_version,BOARD_VERSION);
   assert.equal((await f.legacy(frozenRules)).entries[0].id,saved.entry.id);
-  assert.equal((await f.board(identity)).personalBest?.score,saved.score);
+  assert.equal((await f.legacy(frozenRules)).entries[0].form,'double_espresso');
+  const global=await f.board(identity);assert.equal(global.personalBest?.score,saved.score);
+  assert.equal(global.personalBest?.form,'double_espresso');assert.equal(global.entries[0].form,'double_espresso');
   const retry=await f.finish(token);assert.equal(retry.status,200);assert.deepEqual(await retry.json(),saved);
   const conflict=await f.finish(token,4);assert.equal(conflict.status,409);
   const conflicting=await conflict.json() as any;assert.equal(conflicting.score,saved.score);assert.equal(conflicting.entry.kills,3);
@@ -268,5 +277,48 @@ test('balance season excludes old scores without deleting historical runs',async
   addRun(f.sqlite,{id:'new-v3',playerId:'new',kills:5,durationMs:25000,rules:{opponents:1,stocks:1}});
   const board=await f.board();assert.deepEqual(board.entries.map(e=>e.id),['new-v3']);assert.equal(board.entries[0].score,672);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM endurance_runs').get()?.n,2);
+ }finally{f.sqlite.close();}
+});
+
+test('form metadata migration defaults old rows to classic without changing the candidate projection',async()=>{
+ let raw:unknown,candidates:unknown,view:unknown,legacyScores:unknown;
+ const f=fixture(undefined,sqlite=>{
+  addPlayer(sqlite,'old-player');addPlayer(sqlite,'rival');
+  addRun(sqlite,{id:'old-run',playerId:'old-player',kills:4});
+  addRun(sqlite,{id:'rival-run',playerId:'rival',kills:3});
+  addRun(sqlite,{id:'pending-run',playerId:'old-player',completedAt:null});
+  sqlite.prepare('INSERT INTO endurance_scores(player_id,board_key,run_id,kills,duration_ms,created_at) SELECT player_id,board_key,id,kills,duration_ms,completed_at FROM endurance_runs WHERE id=?').run('old-run');
+  raw=sqlite.prepare('SELECT * FROM endurance_runs ORDER BY id').all().map(row=>({...row}));
+  candidates=sqlite.prepare('SELECT * FROM endurance_global_candidates ORDER BY id').all();
+  view=sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='view' AND name='endurance_global_candidates'").get();
+  legacyScores=sqlite.prepare('SELECT * FROM endurance_scores').all();
+ });
+ try{
+  const migrated=f.sqlite.prepare('SELECT * FROM endurance_runs ORDER BY id').all();
+  assert.ok(migrated.every(row=>row.form==='classic'));
+  assert.deepEqual(migrated.map(({form,...run})=>run),raw);
+  assert.deepEqual(f.sqlite.prepare('SELECT * FROM endurance_global_candidates ORDER BY id').all(),candidates);
+  assert.deepEqual(f.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='view' AND name='endurance_global_candidates'").get(),view);
+  assert.deepEqual(f.sqlite.prepare('SELECT * FROM endurance_scores').all(),legacyScores);
+  const result=await globalLeaderboard(f.DB,'old-player');
+  assert.deepEqual(result.entries.map(row=>row.id),['old-run','rival-run']);
+  assert.ok(result.entries.every(row=>row.form==='classic'));assert.equal(result.personalBest?.form,'classic');
+  assert.equal(result.rulesVersion,SCORE_VERSION);assert.equal((await f.legacy()).entries[0].form,'classic');
+ }finally{f.sqlite.close();}
+});
+
+test('all batch B forms remain frozen across finish retries and both leaderboard projections',async()=>{
+ const f=fixture();try{
+  const pairs=[['strawberry','aurora'],['peach','rocket_rider'],['trash','recycler'],['coffee','cold_brew'],['default','storm_core'],['aubergine','shadow_ronin']] as const;
+  for(let i=0;i<pairs.length;i++){
+   const [character,form]=pairs[i],headers={'X-Player-ID':'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0')};
+   const response=await f.call('/api/endurance/start',{...rules,character,form},headers);assert.equal(response.status,201);const {runToken}=await response.json() as {runToken:string};
+   const finish=await f.call('/api/endurance/finish',{runToken,kills:3,durationMs:1000,name:'Batch B '+i,character:'coffee',form:'classic'},headers);assert.equal(finish.status,200);const result=await finish.json() as {entry:ScoreEntry};assert.equal(result.entry.form,form);assert.equal(result.entry.character,character);
+   const retry=await f.finish(runToken,3,1000,'Batch B '+i,headers);assert.equal(retry.status,200);assert.deepEqual(await retry.json(),result);
+   const personal=(await f.board(headers)).personalBest;assert.equal(personal?.form,form);assert.equal(personal?.character,character);
+  }
+  const expected=pairs.map(([character,form])=>({character,form})).sort((a,b)=>a.form.localeCompare(b.form));
+  for(const entries of [(await f.board()).entries,(await f.legacy()).entries])assert.deepEqual(entries.map(({character,form})=>{assert.ok(form);return {character,form};}).sort((a,b)=>a.form.localeCompare(b.form)),expected);
+  assert.deepEqual(f.sqlite.prepare('SELECT character,form FROM endurance_runs ORDER BY form').all().map(row=>({...row})),expected);
  }finally{f.sqlite.close();}
 });

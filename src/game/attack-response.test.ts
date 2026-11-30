@@ -20,9 +20,9 @@ for(const rate of [25,STEP_MS]){
   const e=make(rate);(e as any).start(e.fighters[0],'punch');while(e.timeMs<150)tick(e);tick(e,{jump:true});for(let i=0;i<Math.ceil(110/rate);i++)tick(e);assert.equal(e.events.filter(v=>v.kind==='jump').length,1);
   const old=make(rate);(old as any).start(old.fighters[0],'special');tick(old,{jump:true});for(let i=0;i<Math.ceil(600/rate);i++)tick(old);assert.equal(old.events.filter(v=>v.kind==='jump').length,0);
  });
- test('air attacks reverse and fast-fall; skills aim without changing committed movement at '+rate,()=>{
-  for(const action of ['airPunch','special'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4});(e as any).start(f,action);const x=f.x;tick(e,{left:true});assert.ok(f.x<x);assert.equal(f.facing,-1);assert.equal(f.action,action);tick(e,{down:true});assert.equal(f.vy,8);}
-  for(const action of ['upSpecial','downSpecial','backThrow','dodge'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4,facing:1});(e as any).start(f,action);tick(e,{left:true});assert.equal(f.facing,action==='upSpecial'||action==='downSpecial'?-1:1,action);}
+ test('air attacks move and fast-fall; only air punches and up special can turn at '+rate,()=>{
+  for(const action of ['airPunch','special'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4});(e as any).start(f,action);const x=f.x;tick(e,{left:true});assert.ok(f.x<x);assert.equal(f.facing,action==='airPunch'?-1:1);assert.equal(f.action,action);tick(e,{down:true});assert.equal(f.vy,8);}
+  for(const action of ['upSpecial','downSpecial','backThrow','dodge'] as const){const e=make(rate),f=e.fighters[0];Object.assign(f,{y:20,grounded:false,platformId:null,vx:4,facing:1});(e as any).start(f,action);tick(e,{left:true});assert.equal(f.facing,action==='upSpecial'?-1:1,action);}
  });
  test('last-frame special shots still fire exactly once for every fighter at '+rate,()=>{
   for(const character of Object.keys(CHARACTER) as CharacterId[]){const e=make(rate,character);tick(e,{special:true});for(let i=0;i<Math.ceil(900/rate);i++)tick(e,{special:true});assert.equal(e.events.filter(v=>v.kind==='shoot').length,1,character);assert.equal(e.fighters[0].action,'none');}

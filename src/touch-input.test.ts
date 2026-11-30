@@ -65,3 +65,18 @@ test('cancel and reset discard queued ultimate without releasing another finger'
 test('ultimate shortcut preserves its direction when merged with physical movement',()=>{
  const input=new TouchInput();input.press(1,0,'superSpecial',1,-1);const c=mergeControls({...idleInput(),right:true},input.sample(16)[0]);assert.equal(c.superDirection,-1);assert.equal(c.downModifier,true);assert.equal(c.specialPressed,true);
 });
+
+test('ultimate touch holds track every pointer through release, cancellation and reset',()=>{
+ const input=new TouchInput();input.press(1,0,'superSpecial',1);input.press(2,0,'superSpecial',2);let c=input.sample(16)[0];assert.equal(c.superHeld,true);assert.equal(c.superPressed,true);
+ input.release(1,17);c=input.sample(32)[0];assert.equal(c.superHeld,true);assert.equal(c.special,false);input.cancel(2);assert.deepEqual(input.sample(48)[0],idleInput());
+ input.press(3,0,'superSpecial',49);input.cancel(3);assert.deepEqual(input.sample(64)[0],idleInput());
+ input.press(4,0,'superSpecial',65);input.release(4,66);c=input.sample(80)[0];assert.equal(c.superPressed,true);assert.equal(c.superHeld,false);assert.equal(mergeControls(idleInput(),c).superHeld,false);
+ input.press(5,2,'superSpecial',100);assert.deepEqual(input.sample(96)[2],idleInput());assert.equal(input.sample(112)[2].superHeld,true);input.reset();assert.deepEqual(input.sample(128),Array.from({length:4},idleInput));
+});
+test('touch physical aim and ultimate chord holds use final pointer state rather than buffered taps',()=>{
+ const input=new TouchInput();input.press(1,0,'down',1);input.press(2,0,'right',2);input.press(3,0,'special',3);let c=input.sample(16)[0];assert.equal(c.aimDown,true);assert.equal(c.superHeld,true);assert.equal(c.superDirection,1);
+ input.release(3,17);input.press(4,0,'up',18);c=input.sample(32)[0];assert.equal(c.aimUp,true);assert.equal(c.aimDown,true);assert.ok(!c.superHeld);
+ input.cancel(1);input.cancel(4);c=input.sample(48)[0];assert.ok(!c.aimUp);assert.ok(!c.aimDown);assert.equal(c.right,true);
+ input.reset();input.press(5,0,'up',49);input.release(5,50);input.press(6,0,'down',51);input.release(6,52);c=input.sample(64)[0];assert.equal(c.jumpPressed,true);assert.equal(c.down,true);assert.ok(!c.aimUp);assert.ok(!c.aimDown);
+ input.reset();input.press(7,0,'downSpecial',65);c=input.sample(80)[0];assert.equal(c.downModifier,true);assert.ok(!c.superHeld);assert.ok(!c.aimDown);
+});

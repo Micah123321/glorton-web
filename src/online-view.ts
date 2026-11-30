@@ -1,5 +1,8 @@
 import {portraitSvg} from './game/art';
 import {CHARACTER, type StageId} from './game/model';
+import {getForm} from './game/forms';
+import {CPU_DIFFICULTIES,cpuDifficulty} from './game/difficulty';
+import {formDetails,formMark,formPicker} from './forms-ui';
 import {escapeHtml} from './leaderboard';
 import {DEFAULT_CPU_LEVEL, ROOM_CHARACTERS, ROOM_STAGES, type RoomMember, type RoomRules, type RoomState, type RoomTicket} from './online-protocol';
 
@@ -53,17 +56,19 @@ function seatCard(index:number, member:RoomMember|undefined, room:RoomState, me:
   const editable = mine || cpu && host;
   const name = escapeHtml(member.name);
   const character = ROOM_CHARACTERS.includes(member.character) ? member.character : 'default';
+  const form = getForm(character,member.form);
   const team = seats.find(n=>n === member.team) ?? index;
   const teamLabel = teams[team];
-  const level = member.aiLevel ?? DEFAULT_CPU_LEVEL;
+  const difficulty = cpuDifficulty(member.aiLevel ?? DEFAULT_CPU_LEVEL);
   const selector = (field:'character'|'team'|'aiLevel', label:string, options:string) => `<label><span>${label}</span><select id="online-seat-${index}-${field}" ${cpu?'data-online-cpu-field':'data-online-field'}="${field}"${cpu?' data-online-cpu-seat="'+index+'"':''} aria-label="${cpu?'P'+(index+1)+' CPU ':'我的'}${label}"${disabled(!interactive)}>${options}</select></label>`;
   return `<article class="on-seat${mine?' on-mine':''}" data-online-seat="${index}"${cpu?' data-online-cpu="true"':''} aria-label="P${index + 1} ${name}">
     <div class="on-seat-head">${tag}<span>${cpu?'CPU':member.id === room.hostId?'房主':''}${mine ? (member.id === room.hostId?' · 我':'我') : ''}</span></div>
     <div class="on-art" aria-hidden="true">${portraitSvg(character,skins[room.rules.teams?team:index])}</div><h3 title="${name}">${name}</h3>
-    <div class="on-badges">${cpu?'<span>电脑 · Lv. '+level+'</span><span data-ready="true">自动准备</span>':'<span data-online="'+member.connected+'">'+(member.connected?'在线':'离线')+'</span><span data-ready="'+member.ready+'">'+(member.ready?'已准备':'未准备')+'</span>'}</div>
+    <div class="on-badges">${cpu?'<span>电脑 · '+difficulty.label+'</span><span data-ready="true">自动准备</span>':'<span data-online="'+member.connected+'">'+(member.connected?'在线':'离线')+'</span><span data-ready="'+member.ready+'">'+(member.ready?'已准备':'未准备')+'</span>'}</div>
     <div class="on-loadout">${editable ? selector('character','角色', ROOM_CHARACTERS.map(c=>option(c,CHARACTER[c].name,character)).join('')) : `<div><span>角色</span><b>${CHARACTER[character].name}</b></div>`}
-    ${!cpu?'':host?selector('aiLevel','难度',Array.from({length:20},(_,i)=>option(i+1,'Lv. '+(i+1),level)).join('')):`<div><span>难度</span><b>Lv. ${level}</b></div>`}
-    ${!room.rules.teams ? '' : editable ? selector('team','队伍',seats.map(n=>option(n,teams[n],team)).join('')) : `<div><span>队伍</span><b>${teamLabel}</b></div>`}</div>${cpu&&host?cpuButton('remove','移除 CPU'):''}</article>`;
+    ${editable ? formPicker(character,form.id,index,'online',!interactive) : `<div><span>形态</span><b>${formMark(form)}${form.name}</b></div>`}
+    ${!cpu?'':host?selector('aiLevel','难度',CPU_DIFFICULTIES.map(d=>option(d.level,d.label,difficulty.level)).join('')):`<div><span>难度</span><b>${difficulty.label}</b></div>`}
+    ${!room.rules.teams ? '' : editable ? selector('team','队伍',seats.map(n=>option(n,teams[n],team)).join('')) : `<div><span>队伍</span><b>${teamLabel}</b></div>`}</div>${formDetails(form,'online-form-detail-'+index)}${cpu&&host?cpuButton('remove','移除 CPU'):''}</article>`;
 }
 function rulesView(room:RoomState, host:boolean, interactive:boolean):string {
   const r = room.rules, lock = !host || !interactive;

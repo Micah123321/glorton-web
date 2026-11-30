@@ -7,6 +7,7 @@ const require=createRequire(import.meta.url),sharp=require('../../glorton-resear
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const root=path.resolve(project,'../glorton-research'),out=path.join(project,'public/original/scenes');
 const baseline=path.join(project,'.verification/render-scene-baseline');
+const verification=path.join(project,'.verification/render-scenes');fs.mkdirSync(verification,{recursive:true});
 const manifest=path.join(project,'public/original/scenes.json');
 const inv=JSON.parse(fs.readFileSync(path.join(root,'binary-analysis.json'))),assets=JSON.parse(fs.readFileSync(path.join(root,'assets-inventory.json')));
 fs.mkdirSync(out,{recursive:true});fs.mkdirSync(baseline,{recursive:true});
@@ -158,8 +159,8 @@ if(process.argv.includes('--verify-browser')){
    render(17*1000/30);
    return {frames,seams,spatialSeams,subframe,cache:renderer.originalSceneCacheStats()};
   },{tracks:b52Tracks,layerFrames:b52.map(b=>b.f),periods,clip,projection});
-  await page.screenshot({path:path.join(out,'b52-reconstruction.png')});
-  fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify(report,null,2));
+  await page.screenshot({path:path.join(verification,'b52-reconstruction.png')});
+  fs.writeFileSync(path.join(verification,'verification.json'),JSON.stringify(report,null,2));
   console.log(JSON.stringify({browserMaxTextureMae:Math.max(...report.b52.browser.frames.map(f=>f.texture.mae)),maskBeyondOnePixel:report.b52.browser.frames.reduce((n,f)=>n+f.texture.maskBeyondOnePixel,0),maxSeamMae:Math.max(...report.b52.browser.seams.map(s=>s.delta.mae))}));
   if(errors.length)throw Error(errors.join('\n'));
   const background=result.symbols[result.stages.b52.background][0];
@@ -174,7 +175,7 @@ if(process.argv.includes('--verify-browser')){
  }finally{await browser.close();}
 }
 fs.writeFileSync(manifest,JSON.stringify(result));
-fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify(report,null,2));
+fs.writeFileSync(path.join(verification,'verification.json'),JSON.stringify(report,null,2));
 const keep=new Set(Object.values(result.symbols).flat().map(f=>f.file));
 for(const name of fs.readdirSync(out))if(/^[0-9]+-[0-9]+[.](png|webp)$/.test(name)&&!keep.has(name))fs.unlinkSync(path.join(out,name));
-console.log(JSON.stringify({symbols:Object.keys(result.symbols).length,frames:report.frames.length,totals:report.totals,b52:report.b52.representation,verification:path.join(out,'verification.json')}));
+console.log(JSON.stringify({symbols:Object.keys(result.symbols).length,frames:report.frames.length,totals:report.totals,b52:report.b52.representation,verification:path.join(verification,'verification.json')}));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ArenaEngine} from './engine';
-import {CHARACTER, STEP_MS, idleInput, type CharacterId, type ControlInput, type Fighter, type Mode, type ProjectileVolley, type SuperAttack} from './model';
+import {CHARACTER, STEP_MS, idleInput, type CharacterId, type ControlInput, type Fighter, type Mode, type ProjectileVolley} from './model';
 import {COFFEE_SPECIAL, DOWN_SPECIALS, PROJECTILE_RULES, SUPER_SPECIALS, SWORD_RAIN} from './combat-rules';
 
 type Facing = -1 | 1;
@@ -18,7 +18,6 @@ type Combat = {
   updateExplosions(hits:Hit[]):void;
   updateSuperAttacks(hits:Hit[]):void;
   startSwordRain(owner:Fighter, superSkill:boolean):void;
-  aimSuper(attack:SuperAttack, owner:Fighter):void;
   vortexPull(victim:Fighter):number;
   superSpecialFacing(owner:Fighter, victim:Fighter):Facing|null;
   explode(owner:Fighter, x:number, y:number, size:number, excludeOwner?:boolean):void;
@@ -346,11 +345,13 @@ for (const rate of [STEP_MS, 25]) {
       const ownerOrigin = {x:owner.x, y:owner.y};
       const copy = restored(e);
       for (const engine of [e, copy]) {
-        Object.assign(engine.fighters[0], {x:ownerOrigin.x + 100 * facing, y:ownerOrigin.y - 10, facing:-facing, grounded:false, platformId:null});
-        combat(engine).aimSuper(engine.superAttacks[0], engine.fighters[0]);
+        Object.assign(engine.fighters[0], {x:ownerOrigin.x + 100 * facing, y:ownerOrigin.y - 10, grounded:false, platformId:null});
+        tick(engine, {left:facing===1, right:facing===-1});
+        assert.equal(engine.fighters[0].facing, -facing);
+        const firstWave = new Set(engine.projectiles.map(p => p.id));
         engine.timeMs = 500;
         combat(engine).updateSuperAttacks([]);
-        const current = engine.superAttacks[0], second = engine.projectiles.slice(5);
+        const current = engine.superAttacks[0], second = engine.projectiles.filter(p => !firstWave.has(p.id));
         assert.equal(current.wavesEmitted, 2);
         assert.deepEqual({x:current.x, y:current.y, facing:current.facing}, origin);
         assert.equal(second.length, 5);

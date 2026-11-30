@@ -14,7 +14,7 @@ for(const rate of [25,STEP_MS])for(const attacker of roster)for(const victim of 
   const f=e.fighters[1];
   if(!first&&f.damage>0){first=true;const rule=SUPER_SPECIALS[attacker];assert.equal(f.damage,Math.floor(rule.damage+(attacker==='aubergine'?rule.followupDamage!:0)));
    const base=Math.max(0,rule.power+rule.power*CHARACTER[attacker].weight-rule.power*CHARACTER[victim].weight+f.damage/100*Math.log(rule.power)*rule.power+f.combo/4);
-   close(Math.hypot(f.vx,f.vy),base*SUPER_KNOCKBACK_SCALE);
+   close(Math.hypot(f.vx,f.vy),base*SUPER_KNOCKBACK_SCALE*(attacker==='default'?1.15:1));
   }
   peak=Math.max(peak,f.damage);e.step();
  }

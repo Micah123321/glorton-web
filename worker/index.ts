@@ -1,4 +1,5 @@
 import {handleRooms, type RoomNamespace} from './rooms';
+import {isEnabledForm} from '../src/game/forms';
 import {frozenScore, globalLeaderboard, type FrozenRun} from './global-board';
 export {GameRoom} from './rooms';
 import {BOARD_VERSION, CHARACTERS, boardKey, validRules, type BoardRules, type ScoreEntry} from '../src/leaderboard-rules';
@@ -6,11 +7,11 @@ import {BOARD_VERSION, CHARACTERS, boardKey, validRules, type BoardRules, type S
 interface Statement {bind(...values:unknown[]):Statement;first<T>():Promise<T|null>;all<T>():Promise<{results:T[]}>;run():Promise<unknown>}
 export interface Database {prepare(sql:string):Statement}
 export interface Env {DB:Database;ROOMS?:RoomNamespace;ASSETS?:{fetch(request:Request):Promise<Response>}}
-interface RunRow extends FrozenRun {id:string;character:ScoreEntry['character'];started_at:number;completed_at:number|null;name:string|null;kills:number|null;duration_ms:number|null;player_id:string;board_key:string}
+interface RunRow extends FrozenRun {id:string;character:ScoreEntry['character'];form?:ScoreEntry['form'];started_at:number;completed_at:number|null;name:string|null;kills:number|null;duration_ms:number|null;player_id:string;board_key:string}
 class ApiError extends Error {constructor(public status:number,message:string){super(message);}}
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const hash=async(value:string)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),v=>v.toString(16).padStart(2,'0')).join('');
-const entry=(r:RunRow):ScoreEntry=>({id:r.id,name:r.name!,character:r.character,kills:r.kills!,durationMs:r.duration_ms!,createdAt:r.completed_at!});
+const entry=(r:RunRow):ScoreEntry=>({id:r.id,name:r.name!,character:r.character,form:r.form??'classic',kills:r.kills!,durationMs:r.duration_ms!,createdAt:r.completed_at!});
 async function body(request:Request):Promise<Record<string,unknown>>{
  if(request.headers.get('Content-Type')?.split(';')[0].trim()!=='application/json')throw new ApiError(415,'请使用 JSON 提交。');
  const reader=request.body?.getReader();if(!reader)throw new ApiError(400,'缺少提交内容。');
@@ -24,7 +25,7 @@ function queryRules(url:URL):BoardRules{
  const r={opponents:integer('opponents'),stage:p.get('stage'),stocks:integer('stocks'),itemFrequency:integer('itemFrequency'),starItems:p.get('starItems')==='true'?true:p.get('starItems')==='false'?false:null};
  if(!validRules(r))throw new ApiError(400,'排行榜条件有误。');return r;
 }
-const getRun=(db:Database,tokenHash:string)=>db.prepare('SELECT id,character,started_at,completed_at,name,kills,duration_ms,player_id,board_key,rules_version,opponents,stage,stocks,item_frequency,star_items FROM endurance_runs WHERE token_hash = ?').bind(tokenHash).first<RunRow>();
+const getRun=(db:Database,tokenHash:string)=>db.prepare('SELECT id,character,form,started_at,completed_at,name,kills,duration_ms,player_id,board_key,rules_version,opponents,stage,stocks,item_frequency,star_items FROM endurance_runs WHERE token_hash = ?').bind(tokenHash).first<RunRow>();
 function playerName(value:unknown){
  if(typeof value!=='string')throw new ApiError(400,'请输入名称。');
  const name=value.normalize('NFC').trim();if(!name||[...name].length>16||/[\p{Cc}\p{Cf}]/u.test(name))throw new ApiError(400,'名称请使用 1 至 16 个可见字符。');return name;
@@ -56,7 +57,7 @@ export async function handleApi(request:Request,env:Env):Promise<Response>{
     return json(await globalLeaderboard(env.DB,playerId));
    }
    const r=queryRules(url);
-   const {results}=await env.DB.prepare('SELECT r.id,p.name,r.character,s.kills,s.duration_ms,s.created_at AS completed_at FROM endurance_scores s JOIN endurance_players p ON p.id=s.player_id JOIN endurance_runs r ON r.id=s.run_id WHERE s.board_key=? ORDER BY s.kills DESC,s.duration_ms ASC,s.created_at ASC,s.run_id ASC LIMIT 20').bind(boardKey(r)).all<RunRow>();
+   const {results}=await env.DB.prepare('SELECT r.id,p.name,r.character,r.form,s.kills,s.duration_ms,s.created_at AS completed_at FROM endurance_scores s JOIN endurance_players p ON p.id=s.player_id JOIN endurance_runs r ON r.id=s.run_id WHERE s.board_key=? ORDER BY s.kills DESC,s.duration_ms ASC,s.created_at ASC,s.run_id ASC LIMIT 20').bind(boardKey(r)).all<RunRow>();
    return json({entries:results.map(entry),rulesVersion:BOARD_VERSION,verified:false});
   }
   const data=await body(request);
@@ -64,12 +65,14 @@ export async function handleApi(request:Request,env:Env):Promise<Response>{
   if(path==='/api/player'){const name=playerName(data.name);await saveName(env.DB,playerId,name,now);return json({name});}
   if(path==='/api/endurance/start'){
    if(!validRules(data)||!CHARACTERS.includes(data.character as never))throw new ApiError(400,'挑战规则有误。');
+   const form=data.form===undefined?'classic':data.form;
+   if(!isEnabledForm(data.character as ScoreEntry['character'],form))throw new ApiError(400,'角色形态不存在或尚未启用。');
    const clientHash=await hash((request.headers.get('CF-Connecting-IP')??'local')+':'+Math.floor(now/86400000));
    const recent=await env.DB.prepare('SELECT COUNT(*) AS n FROM endurance_runs WHERE client_hash=? AND started_at>?').bind(clientHash,now-3600000).first<{n:number}>();
    if((recent?.n??0)>=60)throw new ApiError(429,'挑战创建较频繁，请稍后再试。');
    await env.DB.prepare('DELETE FROM endurance_runs WHERE completed_at IS NULL AND started_at < ?').bind(now-86400000).run();
    const runToken=crypto.randomUUID(),id=crypto.randomUUID();
-   await env.DB.prepare('INSERT INTO endurance_runs(id,token_hash,client_hash,rules_version,opponents,stage,stocks,item_frequency,star_items,character,started_at,player_id,board_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,await hash(runToken),clientHash,BOARD_VERSION,data.opponents,data.stage,data.stocks,data.itemFrequency,Number(data.starItems),data.character,now,playerId,boardKey(data)).run();
+   await env.DB.prepare('INSERT INTO endurance_runs(id,token_hash,client_hash,rules_version,opponents,stage,stocks,item_frequency,star_items,character,form,started_at,player_id,board_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,await hash(runToken),clientHash,BOARD_VERSION,data.opponents,data.stage,data.stocks,data.itemFrequency,Number(data.starItems),data.character,form,now,playerId,boardKey(data)).run();
    const player=await getPlayer(env.DB,playerId);return json({runToken,playerName:player?.name??''},201);
   }
   const {runToken,kills,durationMs}=data;

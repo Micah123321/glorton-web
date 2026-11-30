@@ -1,4 +1,5 @@
 import {CHARACTER, type StageId} from './game/model';
+import {getForm} from './game/forms';
 import {escapeHtml} from './leaderboard';
 import type {GlobalLeaderboard, GlobalScoreEntry} from './leaderboard-rules';
 
@@ -44,7 +45,7 @@ function elapsed(ms:number):string {
 
 function row(entry:GlobalScoreEntry):string {
  const {rank,score,kills,rules,breakdown:b} = entry;
- const name = escapeHtml(entry.name), character = CHARACTER[entry.character].name;
+ const name = escapeHtml(entry.name), character = CHARACTER[entry.character].name+(entry.form&&entry.form!=='classic'?' · '+getForm(entry.character,entry.form).name:'');
  const place = rank === 1 ? ' gb-gold' : rank === 2 ? ' gb-silver' : rank === 3 ? ' gb-bronze' : '';
  const date = new Date(entry.createdAt),dateValid=Number.isFinite(date.getTime());
  return `<li><details class="gb-row${place}${entry.isMine ? ' gb-mine' : ''}"><summary class="gb-grid">

@@ -93,7 +93,7 @@ for(const rate of [25,STEP_MS]) {
  for(const level of [8,20])for(const danger of ['mine','bomb'] as const)test('airborne recovery outranks '+danger+' at AI '+level+' / '+rate,()=>{
   const e=arena(rate,{aiLevels:[1,level]}),f=e.fighters[1];
   Object.assign(f,{x:950,y:245,grounded:false,platformId:null,state:'air',jumpCount:2,vy:1,aiCooldownMs:500});
-  if(danger==='mine'){const m=e.spawnItem('mine',930,245);Object.assign(m,{state:'attached',owner:0,armed:true});}else bomb(e);
+  if(danger==='mine'){const m=e.spawnItem('mine',930,245);Object.assign(m,{state:'attached',owner:0,armed:true});}else bomb(e).x=f.x+60; // Nearby danger, outside the new contact fuse.
   const input=think(e);assert.equal(input.left,true);assert.equal(input.right,false);assert.equal(input.jump,false);assert.equal(input.special,true);assert.equal(input.upModifier,true);
   tick(e,input);assert.equal(f.action,'upSpecial');assert.equal(f.facing,-1);
  });
