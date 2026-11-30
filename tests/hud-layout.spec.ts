@@ -16,7 +16,7 @@ async function openBattle(page:Page,mode:string){
   await page.locator('[data-action=map]').tap();await page.locator('#item-frequency').selectOption('0');
   if(mode==='2v2')await page.locator('[data-rule=time]').tap();await page.locator('[data-action=start]').tap();
  }
- const fullscreen=page.locator('[data-action=fullscreen]');await fullscreen.tap();await expect(fullscreen).toHaveAttribute('aria-pressed','true');
+ const fullscreen=page.locator('[data-action=fullscreen]');await fullscreen.tap();await fullscreen.tap();await expect(fullscreen).toHaveAttribute('data-display-mode','fullscreen');
  await page.waitForFunction(()=>{const api=(window as any).__ARENA__;return api?.engine?.phase==='playing'&&api.assets().pending===0&&api.engine.timeMs>700;});
 }
 // Sample one actual paint, including the backing-store transform; DOM bounds alone miss canvas overlap.

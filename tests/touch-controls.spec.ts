@@ -31,7 +31,7 @@ test.describe('phone controls',()=>{
   await play(page);await prepare(page);const cdp=await page.context().newCDPSession(page),shield=await center(page,'shield',1),left=await center(page,'left',2);await touches(cdp,'touchStart',[shield]);await page.waitForFunction(()=>(window as any).__ARENA__.engine.fighters[0].state==='shield');await touches(cdp,'touchStart',[shield,left]);await page.waitForFunction(()=>(window as any).__ARENA__.engine.fighters[0].action==='dodge');await touches(cdp,'touchEnd',[]);
  });
  test('phone viewport fills the screen without stretching the world or hiding the HUD',async({page})=>{
-  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await play(page);await page.locator('[data-action=fullscreen]').tap();await prepare(page);
+  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await play(page);await page.locator('[data-action=fullscreen]').tap();await page.locator('[data-action=fullscreen]').tap();await expect(page.locator('[data-action=fullscreen]')).toHaveAttribute('data-display-mode','fullscreen');await prepare(page);
   for(const viewport of [{width:390,height:844},{width:844,height:390},{width:320,height:740},{width:667,height:375},{width:1024,height:768}]){
    await page.setViewportSize(viewport);await expect(key(page,'punch')).toBeVisible();
    await expect.poll(()=>page.evaluate(()=>{const frame=document.querySelector('.arena-frame')!.getBoundingClientRect(),canvas=document.querySelector('#game-mount canvas')!.getBoundingClientRect();return Math.abs(frame.width-canvas.width)+Math.abs(frame.height-canvas.height);})).toBeLessThan(3);
