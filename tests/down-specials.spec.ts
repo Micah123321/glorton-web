@@ -2,8 +2,10 @@ import {test,expect,type Page} from '@playwright/test';
 const skills=[['strawberry','荆棘绽放'],['peach','蜜桃爆弹'],['trash','废铁旋涡'],['coffee','浓缩冲刺'],['default','过载电场'],['aubergine','天降飞剑']] as const;
 async function start(page:Page,character:string){
  await page.goto('/');await page.locator('[data-action="versus"]').click();
- await expect(page.locator('[data-character="'+character+'"] .fighter-skill')).toBeVisible();
  await page.locator('[data-player="0"][data-character="'+character+'"]').click();
+ await page.locator('[data-player="0"][data-form=classic]').click();
+ await page.locator('.form-details summary').first().click();
+ await expect(page.locator('.form-details[open]')).toContainText(skills.find(([id])=>id===character)![1]);
  await page.locator('[data-edit-player="1"]').first().click();await page.locator('[data-player="1"][data-character="peach"]').click();
  await page.locator('[data-action="map"]').click();await page.locator('#item-frequency').selectOption('0');await page.locator('[data-action="start"]').click();
  await page.waitForFunction(()=>{const api=(window as any).__ARENA__;return api.engine?.phase==='playing'&&api.engine.timeMs>3100&&api.assets().pending===0;});
